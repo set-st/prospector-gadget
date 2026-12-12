@@ -63,7 +63,7 @@ input[type=range]{accent-color:var(--acc);width:200px}
 .bar .grow{flex:1;display:flex;align-items:center;gap:10px;min-width:220px}
 .bar .grow input{flex:1}
 .lbl{font-size:12px;color:var(--dim)}
-.pages{display:flex;gap:4px}
+.pages{display:flex;flex-wrap:wrap;gap:4px;min-width:0}
 .pages .btn{padding:5px 10px;font-size:12.5px}
 .pages .btn.on{border-color:var(--acc);color:var(--acc)}
 .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-bottom:14px}
@@ -365,6 +365,7 @@ function fillSettings(){
   $('#mdnsName').textContent=S.hostname||'';
   $('#homeSw').style.background=S.home_color||'#2f8cff';if(M)drawMap();
   fillHome();
+  renderPageButtons();
 }
 let deb={};
 function bind(){
@@ -389,7 +390,14 @@ function bind(){
   $('#dPower').onchange=e=>save({power:e.target.checked});
   $('#dAuto').onchange=e=>save({auto_bright:e.target.checked});
   $('#dBright').oninput=e=>{$('#dBrightV').textContent=e.target.value;clearTimeout(deb.db);deb.db=setTimeout(()=>save({brightness:+e.target.value,auto_bright:false},true),150)};
-  $('#dPages').innerHTML=PAGES.map((p,i)=>`<button class="btn" data-pg="${i}">${p}</button>`).join('');
+  renderPageButtons();
+}
+
+function renderPageButtons(){
+  const box=$('#dPages');if(!box)return;
+  const mask=Number(S.pages||0);
+  box.innerHTML=PAGES.map((p,i)=>({p,i})).filter(x=>mask&(1<<x.i))
+    .map(x=>`<button class="btn" data-pg="${x.i}">${x.p}</button>`).join('');
   $$('#dPages .btn').forEach(b=>b.onclick=()=>post('/api/page',{page:+b.dataset.pg}).then(()=>{refresh();shotSoon()}));
 }
 
@@ -403,7 +411,7 @@ async function refresh(){
   if(document.activeElement!==$('#dBright')){$('#dBright').value=ST.auto_bright?ST.backlight:ST.brightness;$('#dBrightV').textContent=ST.backlight}
   $('#screen').classList.toggle('off',!ST.power);
   const rot=$('#dRotate');rot.classList.toggle('on',ST.auto_rotate);rot.innerHTML=`<svg><use href="#i-${ST.auto_rotate?'pause':'play'}"/></svg>`;rot.title=ST.auto_rotate?'Зупинити автозміну':'Увімкнути автозміну';
-  $$('#dPages .btn').forEach((b,i)=>b.classList.toggle('on',i===ST.page));
+  $$('#dPages .btn').forEach(b=>b.classList.toggle('on',+b.dataset.pg===ST.page));
   const hl=a.home_level;$('#sHome').classList.toggle('red',hl===2);
   $('#sHomeV').textContent=a.valid?LV[hl]:'—';$('#sHomeS').textContent=S.home_hromada?S.home_hromada:'';
   $('#sRed').textContent=a.valid?a.red:'—';$('#sRedS').textContent=a.valid?`загроза: ${a.yellow}`:(a.http?'HTTP '+a.http:'завантаження');
