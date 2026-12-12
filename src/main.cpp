@@ -291,9 +291,11 @@ void drawOutagesPage() {
     String title = outages.group;
     if (outages.region.length()) title += " · " + outages.region;
     text(title, 14, 44, roboto_14, C_GRAY);
-    text("Без світла: " + String(outages.outageHours, 1) + " год", 14, 64, roboto_14, C_WHITE);
+    text("Без світла: " + String(outages.outageHours, 1) + " год", 14, 62, roboto_14, C_WHITE);
+    if (timeValid())
+        text(timeString("%H:%M"), w - 14, 62, roboto_14, C_YELLOW, RIGHT);
 
-    const int left = 14, top = 80, width = w - 28, height = 86;
+    const int left = 14, top = 88, width = w - 28, height = 78;
     int n = outages.slotCount > 0 ? outages.slotCount : 24;
     float bw = (float)width / n;
     for (int i = 0; i < n; i++) {
@@ -302,19 +304,60 @@ void drawOutagesPage() {
         int x2 = left + (int)((i + 1) * bw) - 1;
         canvas->fillRect(x, top, max(1, x2 - x), height, color);
     }
-    // Full HH:MM labels; step keeps neighbours from overlapping at roboto_14 (~36 px per label).
-    const int labelStep = n >= 48 ? 12 : 4;
-    for (int i = 0; i < n; i += labelStep) {
-        int x = left + (int)(i * bw) + (int)(bw / 2);
-        text(outages.label[i], x, top + height + 16, roboto_14, C_GRAY, CENTER);
+
+    // 00 / 06 / 12 / 18 / 24 at the strip edges: first left-aligned, last right-aligned.
+    int step = n >= 48 ? 12 : 6;
+    for (int k = 0; k <= 4; k++) {
+        int x = left + (k * width) / 4;
+        String label;
+        if (k == 4) label = "24:00";
+        else {
+            int idx = min(k * step, n - 1);
+            label = outages.label[idx];
+        }
+        Align align = k == 0 ? LEFT : (k == 4 ? RIGHT : CENTER);
+        text(label, x, top + height + 16, roboto_14, C_GRAY, align);
     }
+
+    if (timeValid()) {
+        time_t now = time(nullptr);
+        struct tm t;
+        localtime_r(&now, &t);
+        int sec = t.tm_hour * 3600 + t.tm_min * 60 + t.tm_sec;
+        int mx = left + (int)((float)sec / 86400.0f * width);
+        mx = constrain(mx, left + 5, left + width - 5);
+        canvas->fillTriangle(mx - 5, top - 10, mx + 5, top - 10, mx, top - 3, C_YELLOW);
+    }
+
     String next = "Світло є";
     if (outages.nextStart.length()) {
         next = (outages.nextActive ? "Зараз " : "Наступне ") + outages.nextStart;
         if (outages.nextEnd.length()) next += "–" + outages.nextEnd;
     }
-    text(next, 14, 196, roboto_14, outages.nextActive ? C_RED : C_WHITE);
-    text("Оновлено " + String((millis() - outages.updatedAt) / 60000) + " хв тому", 14, 218, roboto_14, C_GRAY);
+    text(next, 14, 198, roboto_14, outages.nextActive ? C_RED : C_WHITE);
+
+    String upd;
+    uint16_t updColor = C_GRAY;
+    long age = outages.valid ? (long)((millis() - outages.updatedAt) / 60000) : -1;
+    long stale = max(3L, (long)cfg.outagesInterval / 60L * 2L);
+    if (!outages.valid) {
+        upd = "Немає даних";
+        updColor = C_RED;
+    } else if (outages.updatedEpoch) {
+        struct tm t;
+        localtime_r(&outages.updatedEpoch, &t);
+        char hhmm[6];
+        strftime(hhmm, sizeof(hhmm), "%H:%M", &t);
+        upd = "Оновлено " + String(hhmm);
+        if (age > stale) {
+            upd += " · застаріло";
+            updColor = C_YELLOW;
+        }
+    } else {
+        upd = age <= 0 ? "Оновлено щойно" : "Оновлено " + String(age) + " хв тому";
+        if (age > stale) updColor = C_YELLOW;
+    }
+    text(upd, 14, 220, roboto_14, updColor);
 }
 
 // Detailed forecast: next 12 hours (every 2 h) + today summary

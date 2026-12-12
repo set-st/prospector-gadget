@@ -20,6 +20,7 @@ public:
     bool nextActive = false;
     bool valid = false;
     unsigned long updatedAt = 0;
+    time_t updatedEpoch = 0;
     int lastHttpCode = 0;
     unsigned long retryAfter = 0;
     const char* retryHdr[1] = {"Retry-After"};
@@ -36,6 +37,7 @@ public:
         o["next_start"] = nextStart;
         o["next_end"] = nextEnd;
         o["next_active"] = nextActive;
+        o["updated_epoch"] = (long)updatedEpoch;
         JsonArray slots = o["slots"].to<JsonArray>();
         JsonArray labels = o["labels"].to<JsonArray>();
         for (int i = 0; i < slotCount; i++) {
@@ -117,6 +119,8 @@ public:
         if (nextEnd.length() >= 16) nextEnd = nextEnd.substring(11, 16);
         nextActive = doc["next"]["active"] | false;
         updatedAt = millis();
+        time_t now = time(nullptr);
+        updatedEpoch = now > 1700000000 ? now : 0;
         valid = true;
         logf("[Outages] %s %s: %d slots, %.1f h, next %s-%s\n", region.c_str(),
              group.c_str(), slotCount, outageHours, nextStart.c_str(), nextEnd.c_str());
