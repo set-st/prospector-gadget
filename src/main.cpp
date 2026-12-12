@@ -308,7 +308,7 @@ void drawOutagesPage() {
 
     // Tomorrow as a thin strip under today's bar; drawn only when the source has published it.
     if (outages.tomorrowCount > 0) {
-        const int stripTop = top + height + 6, stripH = 4;
+        const int stripTop = top + height + 4, stripH = 4;
         int m = outages.tomorrowCount;
         float tw = (float)width / m;
         for (int i = 0; i < m; i++) {
@@ -330,7 +330,8 @@ void drawOutagesPage() {
             label = outages.label[idx];
         }
         Align align = k == 0 ? LEFT : (k == 4 ? RIGHT : CENTER);
-        text(label, x, top + height + 16, roboto_14, C_GRAY, align);
+        // aaText takes the baseline: glyphs rise ~12 px above it, so keep them clear of the strip.
+        text(label, x, top + height + 22, roboto_14, C_GRAY, align);
     }
 
     if (timeValid()) {
