@@ -1,0 +1,512 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Prospector</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Crect x='1' y='3' width='18' height='14' rx='4' fill='%23171717' stroke='%23f5a568' stroke-width='1.6'/%3E%3Ccircle cx='12.5' cy='9' r='2.4' fill='%23e80000'/%3E%3C/svg%3E">
+<style>
+:root{color-scheme:dark;--bg:#171717;--card:#222221;--card2:#292927;--border:#373632;--brd2:#302f2b;--fg:#f3f1ec;--dim:#a6a198;--acc:#f5a568;--onacc:#23170e;--ok:#8fbf72;--err:#ff9d90;--warn:#ffb65c;--trk:#514e47;--r:12px;--mono:"Cascadia Mono","IBM Plex Mono",ui-monospace,Consolas,monospace}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.4 "Segoe UI Variable",Aptos,system-ui,sans-serif}
+a{color:var(--acc)}
+.wrap{max-width:900px;margin:0 auto;padding:0 16px}
+header{border-bottom:1px solid var(--border);position:sticky;top:0;background:var(--bg);z-index:5}
+.top{display:flex;align-items:center;justify-content:space-between;height:48px}
+.logo{display:flex;align-items:center;gap:9px;font-weight:700;font-size:15px;letter-spacing:.2px}
+.logo svg{width:22px;height:22px}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--trk);display:inline-block}
+.dot.ok{background:var(--ok)}.dot.bad{background:var(--err)}
+nav{display:flex;gap:2px;overflow-x:auto;scrollbar-width:none}
+nav a{padding:7px 10px 9px;color:var(--dim);text-decoration:none;font-size:13px;border-bottom:2px solid transparent;border-radius:8px 8px 0 0;white-space:nowrap}
+nav a:hover{color:var(--fg);background:var(--card)}
+nav a.on{color:var(--fg);border-color:var(--acc);font-weight:600}
+main{padding:20px 0 60px}
+section.view{display:none}section.view.on{display:block}
+.card{background:var(--card);border:1px solid var(--border);border-radius:var(--r);margin-bottom:14px}
+.pad{padding:12px}
+.split{display:grid;grid-template-columns:150px 1fr;gap:18px;align-items:start}
+.side{position:sticky;top:68px;display:flex;flex-direction:column;gap:2px}
+.side a{padding:6px 10px;border-radius:8px;color:var(--dim);text-decoration:none;font-size:13px}
+.side a:hover{background:var(--card);color:var(--fg)}
+.sec{background:var(--card);border:1px solid var(--border);border-radius:var(--r);margin-bottom:14px;overflow:hidden;scroll-margin-top:70px}
+.sec>.hd{padding:11px 16px;border-left:3px solid var(--acc)}
+.sec>.hd b{display:block;font-size:14px}
+.hd small,.row small{color:var(--dim);font-size:11.5px;display:block}
+.row{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:10px 16px;border-top:1px solid var(--brd2);min-height:52px}
+.row .l{flex:1;min-width:0}.row .l b{font-weight:500;font-size:13px}
+.row .v{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+input,select,button{font:inherit;color:var(--fg)}
+input[type=text],input[type=password],input[type=number],select{background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:6px 10px;min-width:0}
+input[type=text],input[type=password],select{width:230px}
+input[type=number]{width:90px;text-align:right}
+input:focus,select:focus{outline:none;border-color:var(--acc)}
+input[type=range]{accent-color:var(--acc);width:200px}
+.unit{color:var(--dim);font-size:12px}
+.sw{position:relative;display:inline-block;width:36px;height:20px;flex:none}
+.sw input{opacity:0;width:0;height:0;position:absolute}
+.sw span{position:absolute;inset:0;background:var(--trk);border-radius:20px;cursor:pointer;transition:.15s}
+.sw span:before{content:"";position:absolute;width:14px;height:14px;left:3px;top:3px;background:#f3f1ec;border-radius:50%;transition:.15s}
+.sw input:checked+span{background:var(--acc)}
+.sw input:checked+span:before{transform:translateX(16px);background:var(--onacc)}
+.btn{background:var(--card2);border:1px solid var(--border);border-radius:8px;padding:6px 12px;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+.btn:hover{border-color:var(--dim)}
+.btn.pri{background:var(--acc);color:var(--onacc);border-color:transparent;font-weight:600}
+.btn.danger{color:var(--err);border-color:#74443d}
+.btn svg,.ib svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.ib{width:32px;height:32px;padding:0;justify-content:center}
+.ib.on{color:var(--acc);border-color:var(--acc)}
+.screen{display:flex;justify-content:center;background:#0c0c0b;border-radius:10px;padding:18px}
+.screen canvas{cursor:pointer;width:100%;max-width:560px;aspect-ratio:280/240;border-radius:7.2%/8.4%;image-rendering:pixelated;background:#000;box-shadow:0 0 0 6px #1d1d1c,0 0 0 7px #2c2b28}
+.screen canvas.off{opacity:.25}
+.bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 2px 2px}
+.bar .grow{flex:1;display:flex;align-items:center;gap:10px;min-width:220px}
+.bar .grow input{flex:1}
+.lbl{font-size:12px;color:var(--dim)}
+.pages{display:flex;gap:4px}
+.pages .btn{padding:5px 10px;font-size:12.5px}
+.pages .btn.on{border-color:var(--acc);color:var(--acc)}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-bottom:14px}
+.stat{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:10px 12px}
+.stat .k{font-size:11.5px;color:var(--dim)}
+.stat .n{font:600 20px var(--mono);margin:3px 0}
+.stat .n small{font-size:11px;color:var(--dim);font-weight:400}
+.stat .s{font:11px var(--mono);color:var(--dim)}
+.meter{height:3px;background:var(--trk);border-radius:2px;margin:6px 0 4px;overflow:hidden}
+.meter i{display:block;height:100%;background:var(--acc);width:0}
+.stat.red{border-color:#74443d;background:#2d1d1b}
+.stat.red .n{color:var(--err)}
+.info{display:flex;flex-wrap:wrap;gap:6px 18px;padding:9px 12px;font-size:11.5px;color:var(--dim)}
+.info b{color:var(--fg);font:500 11.5px var(--mono);margin-left:4px}
+.mapbox{position:relative;padding:12px}
+#map{width:100%;aspect-ratio:252/168;image-rendering:pixelated;display:block;cursor:crosshair}
+.tip{position:absolute;pointer-events:none;background:#000d;border:1px solid var(--border);border-radius:8px;padding:5px 9px;font-size:12px;display:none;white-space:nowrap;z-index:3}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--dim);padding:0 12px 12px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.pick{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-top:1px solid var(--brd2);min-height:50px}
+.list{padding:4px 16px 12px;font-size:13px}
+.list div{display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid var(--brd2)}
+.list div:last-child{border:0}
+.tag{font:600 11px var(--mono);padding:1px 7px;border-radius:10px}
+.tag.r{background:#4a1c18;color:#ffb3a8}.tag.y{background:#46371a;color:#ffd27a}.tag.g{background:#1f3318;color:#b6dd9c}
+#log{background:#10100f;border:1px solid var(--border);border-radius:var(--r);padding:12px;height:62vh;overflow:auto;font:12px/1.5 var(--mono);white-space:pre-wrap;word-break:break-word;margin:0}
+.toolbar{display:flex;gap:8px;margin-bottom:10px;align-items:center}
+.banner{display:none;align-items:center;justify-content:space-between;gap:10px;background:#3b2d20;border:1px solid #6b4e30;border-radius:10px;padding:8px 12px;margin-bottom:14px;font-size:13px}
+.banner.on{display:flex}
+#toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%) translateY(20px);background:var(--card2);border:1px solid var(--border);border-radius:10px;padding:8px 14px;opacity:0;transition:.2s;pointer-events:none;font-size:13px;z-index:9}
+#toast.on{opacity:1;transform:translateX(-50%)}
+#toast.err{border-color:#74443d;color:var(--err)}
+.prog{height:6px;background:var(--trk);border-radius:3px;overflow:hidden;width:200px;display:none}
+.prog i{display:block;height:100%;width:0;background:var(--acc)}
+.mono{font-family:var(--mono);font-size:12px}
+@media(max-width:700px){.split{grid-template-columns:1fr}.side{display:none}.row{flex-direction:column;align-items:stretch}.row .v{justify-content:flex-start}input[type=text],input[type=password],select{width:100%}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+<symbol id="i-prev" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></symbol>
+<symbol id="i-next" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
+<symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 5v14M15 5v14"/></symbol>
+<symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5l11 7-11 7z"/></symbol>
+<symbol id="i-power" viewBox="0 0 24 24"><path d="M12 3v8M6.4 7.2a8 8 0 1 0 11.2 0"/></symbol>
+<symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+<symbol id="i-reboot" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.4-5.7M20 4v5h-5"/></symbol>
+<symbol id="i-dl" viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></symbol>
+<symbol id="i-ul" viewBox="0 0 24 24"><path d="M12 15V4M7 9l5-5 5 5M5 20h14"/></symbol>
+<symbol id="i-play2" viewBox="0 0 24 24"><path d="M8 5l11 7-11 7z"/></symbol>
+<symbol id="i-scan" viewBox="0 0 24 24"><path d="M2 9a15 15 0 0 1 20 0M5.5 12.5a10 10 0 0 1 13 0M9 16a5 5 0 0 1 6 0"/><circle cx="12" cy="19.5" r=".8"/></symbol>
+</svg>
+
+<header><div class="wrap">
+  <div class="top">
+    <div class="logo"><svg viewBox="0 0 20 20"><rect x="1" y="3" width="18" height="14" rx="4" fill="#171717" stroke="#f5a568" stroke-width="1.6"/><circle cx="12.5" cy="9" r="2.4" fill="#e80000"/></svg>Prospector <span class="dot" id="hdot" title="зв'язок з пристроєм"></span></div>
+    <div><button class="btn ib" title="Перезавантажити" onclick="reboot()"><svg><use href="#i-reboot"/></svg></button></div>
+  </div>
+  <nav id="nav">
+    <a href="#/dashboard">Панель</a><a href="#/alerts">Тривоги</a><a href="#/display">Екран</a><a href="#/system">Система</a><a href="#/log">Журнал</a>
+  </nav>
+</div></header>
+
+<main class="wrap">
+<div class="banner" id="rebootBanner"><span>Мережеві налаштування змінено — вони застосуються після перезавантаження.</span><button class="btn pri" onclick="reboot()">Перезавантажити</button></div>
+
+<!-- ============ DASHBOARD ============ -->
+<section class="view" id="v-dashboard">
+  <div class="card pad">
+    <div class="screen"><canvas id="screen" width="280" height="240"></canvas></div>
+    <div class="bar">
+      <label class="sw" title="Екран увімкнено"><input type="checkbox" id="dPower"><span></span></label><span class="lbl">Екран</span>
+      <div class="grow"><span class="lbl">Яскравість</span><input type="range" id="dBright" min="1" max="255"><span class="mono" id="dBrightV" style="width:28px">—</span></div>
+      <label class="sw"><input type="checkbox" id="dAuto"><span></span></label><span class="lbl">Авто</span>
+    </div>
+    <div class="bar">
+      <button class="btn ib" title="Попередня сторінка" onclick="page(-1)"><svg><use href="#i-prev"/></svg></button>
+      <button class="btn ib" id="dRotate" title="Автозміна сторінок" onclick="toggleRotate()"><svg><use href="#i-pause"/></svg></button>
+      <button class="btn ib" title="Наступна сторінка" onclick="page(1)"><svg><use href="#i-next"/></svg></button>
+      <div class="pages" id="dPages"></div>
+    </div>
+  </div>
+  <div class="stats">
+    <div class="stat" id="sHome"><div class="k">Вдома</div><div class="n" id="sHomeV">—</div><div class="s" id="sHomeS"></div></div>
+    <div class="stat"><div class="k">Громади з тривогою</div><div class="n" id="sRed">—</div><div class="s" id="sRedS"></div></div>
+    <div class="stat"><div class="k">Погода</div><div class="n" id="sWx">—</div><div class="s" id="sWxS"></div></div>
+    <div class="stat"><div class="k">Wi-Fi</div><div class="n"><span id="sRssi">—</span><small> dBm</small></div><div class="meter"><i id="sRssiM"></i></div><div class="s" id="sRssiS"></div></div>
+    <div class="stat"><div class="k">Освітленість</div><div class="n" id="sLight">—</div><div class="meter"><i id="sLightM"></i></div><div class="s" id="sLightS"></div></div>
+    <div class="stat"><div class="k">Близькість</div><div class="n" id="sProx">—</div><div class="meter"><i id="sProxM"></i></div><div class="s" id="sProxS"></div></div>
+    <div class="stat"><div class="k">Пам'ять</div><div class="n"><span id="sHeap">—</span><small> KB</small></div><div class="s" id="sHeapS"></div></div>
+  </div>
+  <div class="card info" id="infoBar"></div>
+</section>
+
+<!-- ============ ALERTS ============ -->
+<section class="view" id="v-alerts">
+  <div class="card">
+    <div class="mapbox"><canvas id="map"></canvas><div class="tip" id="tip"></div></div>
+    <div class="legend"><span><i style="background:#009400"></i>Спокій</span><span><i style="background:#ffc800"></i>Загроза</span><span><i style="background:#e80000"></i>Тривога</span><span><i style="background:#4a4a4a"></i>Немає даних</span><span><i id="homeSw" style="background:#2f8cff"></i>Домашня громада</span></div>
+    <div class="pick" id="pick"><span class="lbl">Наведіть на громаду, клацніть — щоб вибрати її домашньою.</span></div>
+  </div>
+  <div class="split">
+    <div class="side"><a href="#/alerts" data-to="a-state">Стан</a><a href="#/alerts" data-to="a-home">Домашня громада</a><a href="#/alerts" data-to="a-src">Джерело</a></div>
+    <div>
+      <div class="sec" id="a-state"><div class="hd"><b>Стан</b><small>Останнє оновлення даних про тривоги.</small></div>
+        <div class="row"><div class="l"><b>Оновлено</b></div><div class="v mono" id="aAge">—</div></div>
+        <div class="row"><div class="l"><b>Тривога / загроза</b><small>Кількість громад.</small></div><div class="v" id="aCounts">—</div></div>
+        <div class="row"><div class="l"><b>За областями</b></div></div>
+        <div class="list" id="aOblasts"></div>
+        <div class="row"><div class="l"><b>Не знайдено на карті</b><small>Зони з API, яких немає в карті громад. Має бути 0.</small></div><div class="v mono" id="aUnm">—</div></div>
+        <div class="list" id="aUnmList"></div>
+      </div>
+      <div class="sec" id="a-home"><div class="hd"><b>Домашня громада</b><small>Тривога тут фарбує годинник і інфо у червоне.</small></div>
+        <div class="row"><div class="l"><b>Область</b></div><div class="v"><select id="hOblast"></select></div></div>
+        <div class="row"><div class="l"><b>Громада</b></div><div class="v"><select id="hHromada"></select></div></div>
+        <div class="row"><div class="l"><b>Карта на екрані — одразу домашня зона</b><small>Інакше вся країна; дотик до карти перемикає вигляд.</small></div><div class="v"><label class="sw"><input type="checkbox" data-k="map_zoom"><span></span></label></div></div>
+        <div class="row"><div class="l"><b>Колір на карті</b><small>Під час тривоги чи загрози громада блимає цим кольором і кольором тривоги.</small></div><div class="v"><input type="color" data-k="home_color" style="width:48px;height:30px;padding:0 2px;background:var(--bg);border:1px solid var(--border);border-radius:8px"></div></div>
+      </div>
+      <div class="sec" id="a-src"><div class="hd"><b>Джерело</b><small>API з картою тривог (формат map.megainet.art).</small></div>
+        <div class="row"><div class="l"><b>Адреса API</b></div><div class="v"><input type="text" data-k="alerts_url"></div></div>
+        <div class="row"><div class="l"><b>Ключ API</b><small>Безкоштовний ключ map.megainet.art (1000 запитів на добу). Без ключа — 300 на добу. Порожнє поле — залишити збережений.</small></div><div class="v"><input type="password" data-k="alerts_key" placeholder="ak_…" autocomplete="off"></div></div>
+        <div class="row"><div class="l"><b>Інтервал оновлення</b><small>З ключем — не менше 120 с (1000 запитів на добу), без ключа — 300 с.</small></div><div class="v"><input type="number" data-k="alerts_interval" min="120" max="3600"><span class="unit">с</span></div></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ DISPLAY ============ -->
+<section class="view" id="v-display">
+  <div class="split">
+    <div class="side"><a href="#/display" data-to="d-bright">Яскравість</a><a href="#/display" data-to="d-pages">Сторінки</a><a href="#/display" data-to="d-weather">Погода</a><a href="#/display" data-to="d-sensor">Жести</a><a href="#/display" data-to="d-alarm">Тривога</a><a href="#/display" data-to="d-sound">Звук</a></div>
+    <div>
+      <div class="sec" id="d-bright"><div class="hd"><b>Яскравість</b><small>Підсвітка екрана.</small></div>
+        <div class="row"><div class="l"><b>Екран увімкнено</b><small>Вимикає підсвітку. Дотик або помах руки вмикає знову.</small></div><div class="v"><label class="sw"><input type="checkbox" data-k="power"><span></span></label></div></div>
+        <div class="row"><div class="l"><b>Перевернути зображення</b><small>Поворот на 180°.</small></div><div class="v"><label class="sw"><input type="checkbox" data-k="flip"><span></span></label></div></div>
+        <div class="row"><div class="l"><b>Автояскравість</b><small>За датчиком освітленості APDS9960.</small></div><div class="v"><label class="sw"><input type="checkbox" data-k="auto_bright"><span></span></label></div></div>
+        <div class="row"><div class="l"><b>Яскравість у темряві</b><small>Авторежим, світло 0.</small></div><div class="v"><input type="range" data-k="bright_min" min="1" max="100"><span class="mono rv"></span><span class="unit">%</span></div></div>
+        <div class="row"><div class="l"><b>Яскравість при світлі</b><small>Авторежим, світло ≥ 100.</small></div><div class="v"><input type="range" data-k="bright_max" min="1" max="100"><span class="mono rv"></span><span class="unit">%</span></div></div>
+        <div class="row"><div class="l"><b>Ручна яскравість</b><small>Коли автояскравість вимкнена.</small></div><div class="v"><input type="range" data-k="brightness" min="1" max="255"><span class="mono rv"></span></div></div>
+      </div>
+      <div class="sec" id="d-pages"><div class="hd"><b>Сторінки</b><small>Що показувати і скільки секунд кожну.</small></div>
+        <div id="pageRows"></div>
+        <div class="row"><div class="l"><b>Автозміна сторінок</b><small>Вимкнено — завжди сторінка за замовчуванням; після ручного перегортання екран повертається на неї через час показу поточної сторінки.</small></div><div class="v"><label class="sw"><input type="checkbox" data-k="auto_rotate"><span></span></label></div></div>
+        <div class="row"><div class="l"><b>Сторінка за замовчуванням</b><small>Нею починається показ, на неї ж повертається екран без автозміни.</small></div><div class="v"><select data-k="default_page" data-num="1" id="defPage"></select></div></div>
+      </div>
+      <div class="sec" id="d-weather"><div class="hd"><b>Погода</b><small>Open-Meteo, без ключа API.</small></div>
+        <div class="row"><div class="l"><b>Зараз</b></div><div class="v mono" id="wxNow">—</div></div>
+        <div class="row"><div class="l"><b>Місце — домашня громада</b><small>Центр громади з вкладки «Тривоги». Вимкнено — координати нижче.</small></div><div class="v"><label class="sw"><input type="checkbox" data-k="weather_home"><span></span></label></div></div>
+        <div class="row wxr"><div class="l"><b>Широта</b></div><div class="v"><input type="number" data-k="weather_lat" min="-90" max="90" step="0.0001"></div></div>
+        <div class="row wxr"><div class="l"><b>Довгота</b></div><div class="v"><input type="number" data-k="weather_lon" min="-180" max="180" step="0.0001"></div></div>
+        <div class="row"><div class="l"><b>Інтервал оновлення</b></div><div class="v"><input type="number" data-k="weather_interval" min="5" max="180"><span class="unit">хв</span></div></div>
+      </div>
+      <div class="sec" id="d-sensor"><div class="hd"><b>Жести</b><small>Датчик наближення APDS9960.</small></div>
+        <div class="row"><div class="l"><b>Помах руки — наступна сторінка</b></div><div class="v"><label class="sw"><input type="checkbox" data-k="wave"><span></span></label></div></div>
+        <div class="row"><div class="l"><b>Поріг спрацювання</b><small>Зараз датчик показує <b class="mono" id="proxNow">—</b>. Поріг має бути помітно вищим за значення без руки.</small></div><div class="v"><input type="range" data-k="wave_level" min="10" max="250"><span class="mono rv"></span></div></div>
+      </div>
+      <div class="sec" id="d-alarm"><div class="hd"><b>Тривога</b></div>
+        <div class="row"><div class="l"><b>Червоний фон при тривозі вдома</b><small>На сторінках «Годинник» і «Інфо».</small></div><div class="v"><label class="sw"><input type="checkbox" data-k="alarm_bg"><span></span></label></div></div>
+      </div>
+      <div class="sec" id="d-sound"><div class="hd"><b>Звук</b><small>Пасивний п'єзобазер на вільному GPIO, сигнал при зміні тривоги в домашній громаді. Активний бузер грає лише одним тоном.</small></div>
+        <div class="row"><div class="l"><b>Пін бузера</b><small>−1 — немає. Вільні: 1–7, 11–14, 16–18, 21, 37, 40–44.</small></div><div class="v"><input type="number" data-k="buzzer_pin" min="-1" max="44"></div></div>
+        <div class="row"><div class="l"><b>Гучність</b></div><div class="v"><input type="range" data-k="buzzer_volume" min="0" max="100"><span class="mono rv"></span><span class="unit">%</span></div></div>
+        <div class="row"><div class="l"><b>Мелодія тривоги</b></div><div class="v"><select data-k="alarm_tune" data-num="1"><option value="0">Сирена</option><option value="1">Три сигнали</option><option value="2">Дзвін</option></select><button class="btn ib" title="Прослухати" onclick="buzz('alarm')"><svg><use href="#i-play2"/></svg></button></div></div>
+        <div class="row"><div class="l"><b>Мелодія відбою</b></div><div class="v"><select data-k="clear_tune" data-num="1"><option value="0">До-мі-соль-до</option><option value="1">Два тони</option><option value="2">Короткий сигнал</option></select><button class="btn ib" title="Прослухати" onclick="buzz('clear')"><svg><use href="#i-play2"/></svg></button></div></div>
+        <div class="row"><div class="l"><b>Сигнал при загрозі</b><small>Короткий подвійний сигнал, коли громада стає жовтою.</small></div><div class="v"><label class="sw"><input type="checkbox" data-k="buzz_yellow"><span></span></label><button class="btn ib" title="Прослухати" onclick="buzz('threat')"><svg><use href="#i-play2"/></svg></button></div></div>
+        <div class="row"><div class="l"><b>Тихі години</b><small>Без звуку вночі.</small></div><div class="v"><label class="sw"><input type="checkbox" data-k="quiet"><span></span></label><input type="number" data-k="quiet_from" min="0" max="23"><span class="unit">–</span><input type="number" data-k="quiet_to" min="0" max="23"><span class="unit">год</span></div></div>
+        <div class="row"><div class="l"><b>Зупинити звук</b></div><div class="v"><button class="btn" onclick="buzz('stop')">Стоп</button></div></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ SYSTEM ============ -->
+<section class="view" id="v-system">
+  <div class="split">
+    <div class="side"><a href="#/system" data-to="s-wifi">Wi-Fi</a><a href="#/system" data-to="s-web">Вхід</a><a href="#/system" data-to="s-time">Час</a><a href="#/system" data-to="s-fw">Прошивка</a><a href="#/system" data-to="s-backup">Резервна копія</a></div>
+    <div>
+      <div class="sec" id="s-wifi"><div class="hd"><b>Wi-Fi</b><small>Зміни застосовуються після перезавантаження.</small></div>
+        <div class="row"><div class="l"><b>Мережа</b></div><div class="v"><input type="text" data-k="wifi_ssid" list="ssids"><datalist id="ssids"></datalist><button class="btn ib" title="Пошук мереж" onclick="scan(this)"><svg><use href="#i-scan"/></svg></button></div></div>
+        <div class="row"><div class="l"><b>Пароль</b><small>Порожнє — залишити збережений.</small></div><div class="v"><input type="password" data-k="wifi_pass" placeholder="••••••••" autocomplete="new-password"></div></div>
+        <div class="row"><div class="l"><b>Ім'я в мережі</b><small>Також <span class="mono" id="mdnsName"></span>.local</small></div><div class="v"><input type="text" data-k="hostname"></div></div>
+        <div class="row"><div class="l"><b>Запасна точка доступу</b><small>Вмикається, якщо мережа недоступна 20 с після старту. Адмінка — 192.168.4.1.</small></div><div class="v"><input type="text" data-k="ap_ssid"></div></div>
+        <div class="row"><div class="l"><b>Пароль точки доступу</b><small>Мінімум 8 символів. Порожнє — залишити збережений.</small></div><div class="v"><input type="password" data-k="ap_pass" placeholder="••••••••" autocomplete="new-password"></div></div>
+        <div class="row"><div class="l"><b>Статична IP</b><small>Вимкнено — DHCP.</small></div><div class="v"><label class="sw"><input type="checkbox" data-k="static_ip"><span></span></label></div></div>
+        <div class="row ipr"><div class="l"><b>IP-адреса</b></div><div class="v"><input type="text" data-k="ip"></div></div>
+        <div class="row ipr"><div class="l"><b>Шлюз</b></div><div class="v"><input type="text" data-k="gateway"></div></div>
+        <div class="row ipr"><div class="l"><b>Маска</b></div><div class="v"><input type="text" data-k="subnet"></div></div>
+        <div class="row ipr"><div class="l"><b>DNS</b></div><div class="v"><input type="text" data-k="dns"></div></div>
+      </div>
+      <div class="sec" id="s-web"><div class="hd"><b>Вхід в адмінку</b><small>Логін і пароль для цієї сторінки та API.</small></div>
+        <div class="row"><div class="l"><b>Вимагати вхід</b></div><div class="v"><label class="sw"><input type="checkbox" data-k="login"><span></span></label></div></div>
+        <div class="row"><div class="l"><b>Користувач</b></div><div class="v"><input type="text" data-k="user" autocomplete="off"></div></div>
+        <div class="row"><div class="l"><b>Пароль</b><small>Він же пароль для прошивки по мережі (ArduinoOTA). Порожнє — залишити збережений.</small></div><div class="v"><input type="password" data-k="pass" placeholder="••••••••" autocomplete="new-password"></div></div>
+      </div>
+      <div class="sec" id="s-time"><div class="hd"><b>Час</b><small>Сервер часу і часовий пояс.</small></div>
+        <div class="row"><div class="l"><b>NTP-сервер</b></div><div class="v"><input type="text" data-k="ntp"></div></div>
+        <div class="row"><div class="l"><b>Часовий пояс</b><small>Перехід на літній час — автоматично.</small></div><div class="v"><select id="tzSel"></select></div></div>
+        <div class="row"><div class="l"><b>Рядок POSIX TZ</b><small>Для інших поясів.</small></div><div class="v"><input type="text" data-k="tz" class="mono"></div></div>
+        <div class="row"><div class="l"><b>Час на пристрої</b></div><div class="v mono" id="devTime">—</div></div>
+      </div>
+      <div class="sec" id="s-fw"><div class="hd"><b>Прошивка</b><small>Оновлення файлом firmware.bin з .pio/build/serial/.</small></div>
+        <div class="row"><div class="l"><b>Версія</b></div><div class="v mono" id="fwVer">—</div></div>
+        <div class="row"><div class="l"><b>Оновити</b></div><div class="v"><div class="prog" id="fwProg"><i></i></div><span class="lbl" id="fwMsg"></span><input type="file" id="fwFile" accept=".bin" hidden onchange="upload(this.files[0])"><button class="btn" onclick="$('#fwFile').click()"><svg><use href="#i-ul"/></svg>Вибрати файл</button></div></div>
+        <div class="row"><div class="l"><b>Місце під прошивку</b></div><div class="v mono" id="fwSlot">—</div></div>
+        <div class="row"><div class="l"><b>Режим прошивки по USB</b><small>Перезавантажити в завантажувач ROM для esptool (наприклад, щоб змінити таблицю розділів). Вихід — кнопка RST або нова прошивка.</small></div><div class="v"><button class="btn" onclick="usbBoot()">Перейти</button></div></div>
+        <div class="row"><div class="l"><b>Перезавантаження</b></div><div class="v"><button class="btn" onclick="reboot()"><svg><use href="#i-reboot"/></svg>Перезавантажити</button></div></div>
+        <div class="row"><div class="l"><b>Скинути налаштування</b><small>Повернути все до значень з прошивки (Wi-Fi — з secrets.h).</small></div><div class="v"><button class="btn danger" onclick="factory()">Скинути</button></div></div>
+      </div>
+      <div class="sec" id="s-backup"><div class="hd"><b>Резервна копія</b><small>Налаштування у JSON, без паролів.</small></div>
+        <div class="row"><div class="l"><b>Зберегти</b></div><div class="v"><button class="btn" onclick="backup()"><svg><use href="#i-dl"/></svg>Завантажити</button></div></div>
+        <div class="row"><div class="l"><b>Відновити</b></div><div class="v"><input type="file" id="rsFile" accept=".json" hidden onchange="restore(this.files[0])"><button class="btn" onclick="$('#rsFile').click()"><svg><use href="#i-ul"/></svg>Вибрати файл</button></div></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ LOG ============ -->
+<section class="view" id="v-log">
+  <div class="toolbar"><button class="btn" id="logPause" onclick="logPaused=!logPaused;this.textContent=logPaused?'Продовжити':'Пауза'">Пауза</button><button class="btn" onclick="$('#log').textContent=''">Очистити</button><label class="lbl" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="logFollow" checked> Прокручувати</label></div>
+  <pre id="log"></pre>
+</section>
+</main>
+<div id="toast"></div>
+
+<script>
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const PAGES=['Годинник','Інфо','Тривоги','Погода'];
+const OBL={'UA-05':'Вінницька','UA-07':'Волинська','UA-09':'Луганська','UA-12':'Дніпропетровська','UA-14':'Донецька','UA-18':'Житомирська','UA-21':'Закарпатська','UA-23':'Запорізька','UA-26':'Івано-Франківська','UA-30':'м. Київ','UA-32':'Київська','UA-35':'Кіровоградська','UA-40':'м. Севастополь','UA-43':'АР Крим','UA-46':'Львівська','UA-48':'Миколаївська','UA-51':'Одеська','UA-53':'Полтавська','UA-56':'Рівненська','UA-59':'Сумська','UA-61':'Тернопільська','UA-63':'Харківська','UA-65':'Херсонська','UA-68':'Хмельницька','UA-71':'Черкаська','UA-74':'Чернівецька','UA-77':'Чернігівська'};
+const TZ=[['Київ','EET-2EEST,M3.5.0/3,M10.5.0/4'],['Варшава, Берлін, Прага','CET-1CEST,M3.5.0,M10.5.0/3'],['Лондон, Лісабон','GMT0BST,M3.5.0/1,M10.5.0'],['Стамбул','<+03>-3'],['UTC','UTC0']];
+const LV=['Спокій','Загроза','Тривога'];
+let S={},ST={},view='';
+
+async function api(path,opt){const r=await fetch(path,opt);if(!r.ok)throw new Error(r.status+' '+r.statusText);return r}
+const getJ=p=>api(p).then(r=>r.json());
+const post=(p,b)=>api(p,{method:'POST',headers:{'Content-Type':'application/json'},body:b===undefined?'{}':JSON.stringify(b)}).then(r=>r.json());
+let tt;function toast(m,err){const t=$('#toast');t.textContent=m;t.className='on'+(err?' err':'');clearTimeout(tt);tt=setTimeout(()=>t.className=err?'err':'',2200)}
+const fmtUp=s=>{const d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);return(d?d+'д ':'')+h+'г '+m+'хв'};
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+/* ---------- settings binding ---------- */
+async function save(o,quiet){
+  try{const r=await post('/api/settings',o);Object.assign(S,o);delete S.pass;delete S.wifi_pass;
+    if(!quiet)toast('Збережено');$('#rebootBanner').classList.toggle('on',!!r.reboot);fillSettings();refresh()}
+  catch(e){toast('Помилка: '+e.message,true)}
+}
+function fillSettings(){
+  $$('[data-k]').forEach(el=>{const k=el.dataset.k;if(document.activeElement===el)return;
+    if(el.type==='checkbox')el.checked=!!S[k];else if(el.type==='password')el.value='';else el.value=S[k]??'';
+    const rv=el.parentNode.querySelector('.rv');if(rv)rv.textContent=el.value});
+  $$('.ipr').forEach(r=>r.style.display=S.static_ip?'':'none');
+  $$('#pageRows .pshow').forEach((c,i)=>c.checked=!!(S.pages&(1<<i)));
+  $$('#pageRows .ptime').forEach((c,i)=>{if(document.activeElement!==c)c.value=(S.page_time||[])[i]??''});
+  $$('.wxr').forEach(r=>r.style.display=S.weather_home?'none':'');
+  const tz=TZ.findIndex(t=>t[1]===S.tz);$('#tzSel').value=tz<0?'custom':tz;
+  $('#mdnsName').textContent=S.hostname||'';
+  $('#homeSw').style.background=S.home_color||'#2f8cff';if(M)drawMap();
+  fillHome();
+}
+let deb={};
+function bind(){
+  $$('[data-k]').forEach(el=>{const k=el.dataset.k;
+    const val=()=>el.type==='checkbox'?el.checked:(el.type==='number'||el.type==='range'||el.dataset.num)?Number(el.value):el.value;
+    if(el.type==='range'){el.addEventListener('input',()=>{const rv=el.parentNode.querySelector('.rv');if(rv)rv.textContent=el.value;
+      clearTimeout(deb[k]);deb[k]=setTimeout(()=>save({[k]:val()},true),150)});el.addEventListener('change',()=>toast('Збережено'))}
+    else el.addEventListener('change',()=>{const v=val();if(el.type==='password'&&!v)return;
+      if(k==='ap_pass'&&v.length<8){toast('Мінімум 8 символів',true);return}
+      if(el.type==='number'&&(v<+el.min||v>+el.max)){toast(`Від ${el.min} до ${el.max}`,true);return}
+      save({[k]:v})})});
+  $('#pageRows').innerHTML=PAGES.map((p,i)=>`<div class="row"><div class="l"><b>${p}</b></div><div class="v"><input type="number" class="ptime" min="3" max="3600"><span class="unit">с</span><label class="sw" title="Показувати"><input type="checkbox" class="pshow"><span></span></label></div></div>`).join('');
+  $$('#pageRows .pshow').forEach(c=>c.onchange=()=>{let m=0;$$('#pageRows .pshow').forEach((x,i)=>{if(x.checked)m|=1<<i});
+    if(!m){c.checked=true;toast('Хоча б одна сторінка',true);return}save({pages:m})});
+  $$('#pageRows .ptime').forEach(c=>c.onchange=()=>{const t=$$('#pageRows .ptime').map(x=>Number(x.value));
+    if(t.some(v=>!(v>=3&&v<=3600))){toast('Від 3 до 3600 с',true);return}save({page_time:t})});
+  $('#defPage').innerHTML=PAGES.map((p,i)=>`<option value="${i}">${p}</option>`).join('');
+  $('#tzSel').innerHTML=TZ.map((t,i)=>`<option value="${i}">${t[0]}</option>`).join('')+'<option value="custom">Інший (рядок нижче)</option>';
+  $('#tzSel').onchange=e=>{if(e.target.value!=='custom')save({tz:TZ[e.target.value][1]})};
+  $$('.side a').forEach(a=>a.onclick=e=>{e.preventDefault();document.getElementById(a.dataset.to).scrollIntoView({behavior:'smooth'})});
+  // dashboard controls
+  $('#dPower').onchange=e=>save({power:e.target.checked});
+  $('#dAuto').onchange=e=>save({auto_bright:e.target.checked});
+  $('#dBright').oninput=e=>{$('#dBrightV').textContent=e.target.value;clearTimeout(deb.db);deb.db=setTimeout(()=>save({brightness:+e.target.value,auto_bright:false},true),150)};
+  $('#dPages').innerHTML=PAGES.map((p,i)=>`<button class="btn" data-pg="${i}">${p}</button>`).join('');
+  $$('#dPages .btn').forEach(b=>b.onclick=()=>post('/api/page',{page:+b.dataset.pg}).then(()=>{refresh();shotSoon()}));
+}
+
+/* ---------- status ---------- */
+async function refresh(){
+  try{ST=await getJ('/api/status');$('#hdot').className='dot ok'}catch(e){$('#hdot').className='dot bad';return}
+  const a=ST.alerts;
+  $('#rebootBanner').classList.toggle('on',!!ST.reboot_pending);
+  // dashboard
+  $('#dPower').checked=ST.power;$('#dAuto').checked=ST.auto_bright;
+  if(document.activeElement!==$('#dBright')){$('#dBright').value=ST.auto_bright?ST.backlight:ST.brightness;$('#dBrightV').textContent=ST.backlight}
+  $('#screen').classList.toggle('off',!ST.power);
+  const rot=$('#dRotate');rot.classList.toggle('on',ST.auto_rotate);rot.innerHTML=`<svg><use href="#i-${ST.auto_rotate?'pause':'play'}"/></svg>`;rot.title=ST.auto_rotate?'Зупинити автозміну':'Увімкнути автозміну';
+  $$('#dPages .btn').forEach((b,i)=>b.classList.toggle('on',i===ST.page));
+  const hl=a.home_level;$('#sHome').classList.toggle('red',hl===2);
+  $('#sHomeV').textContent=a.valid?LV[hl]:'—';$('#sHomeS').textContent=S.home_hromada?S.home_hromada:'';
+  $('#sRed').textContent=a.valid?a.red:'—';$('#sRedS').textContent=a.valid?`загроза: ${a.yellow}`:(a.http?'HTTP '+a.http:'завантаження');
+  $('#sRssi').textContent=ST.wifi?ST.rssi:'—';const q=Math.max(0,Math.min(100,2*(ST.rssi+100)));
+  $('#sRssiM').style.width=(ST.wifi?q:0)+'%';$('#sRssiS').textContent=ST.ap?'точка доступу':ST.wifi?(q>70?'відмінно':q>45?'добре':'слабко'):'немає';
+  $('#sLight').textContent=ST.light??'—';$('#sLightM').style.width=Math.min(100,ST.light||0)+'%';$('#sLightS').textContent='підсвітка '+Math.round(ST.backlight/2.55)+'%';
+  $('#sProx').textContent=ST.prox??'—';$('#sProxM').style.width=((ST.prox||0)/2.55)+'%';$('#sProxS').textContent=ST.apds?'поріг '+(S.wave_level??''):'датчик не знайдено';
+  $('#sHeap').textContent=Math.round(ST.heap/1024);$('#sHeapS').textContent=`мін ${Math.round(ST.heap_min/1024)} · PSRAM ${Math.round(ST.psram/1024)}`;
+  $('#proxNow').textContent=ST.prox??'—';
+  const w=ST.weather||{};const deg=v=>Math.round(v)+'°';
+  $('#sWx').textContent=w.valid?deg(w.temp):'—';$('#sWxS').textContent=w.valid?w.text:(w.http?'HTTP '+w.http:'завантаження');
+  $('#wxNow').textContent=w.valid?`${deg(w.temp)} · ${w.text} · ${w.humidity}% · ${w.wind.toFixed(1)} м/с · ${w.lat.toFixed(3)}, ${w.lon.toFixed(3)} · ${Math.round(w.age/60)} хв тому`:'немає даних'+(w.http?` (HTTP ${w.http})`:'');
+  $('#infoBar').innerHTML=[['Версія',ST.version],['Хост',ST.hostname],['IP',ST.ip],['MAC',ST.mac],['Мережа',ST.ssid||'—'],['Працює',fmtUp(ST.uptime)],['Сторінка',PAGES[ST.page]]].map(([k,v])=>`<span>${k}<b>${esc(v)}</b></span>`).join('');
+  $('#fwVer').textContent=`${ST.version} · ${ST.build}`;
+  if(ST.slot_size)$('#fwSlot').textContent=`${(ST.sketch_size/1048576).toFixed(2)} з ${(ST.slot_size/1048576).toFixed(2)} МБ (${Math.round(ST.sketch_size/ST.slot_size*100)}%) · ${ST.partition}`;
+  $('#devTime').textContent=ST.time>1.7e9?new Date(ST.time*1000).toLocaleString('uk-UA'):'не синхронізовано';
+}
+function buzz(what){if(what!=='stop'&&S.buzzer_pin<0){toast('Спочатку вкажіть пін бузера',true);return}
+  post('/api/buzzer',{play:what}).catch(e=>toast(e.message,true))}
+function page(d){post('/api/page',{dir:d}).then(()=>{refresh();shotSoon()})}
+function toggleRotate(){save({auto_rotate:!ST.auto_rotate})}
+
+/* ---------- live screen ---------- */
+let shotBusy=false,shotT;
+async function shot(){
+  if(shotBusy||view!=='dashboard'||document.hidden)return;shotBusy=true;
+  try{const r=await api('/api/screen');const w=+r.headers.get('X-Width')||280,h=+r.headers.get('X-Height')||240;
+    const rl=new Uint16Array(await r.arrayBuffer());const c=$('#screen');c.width=w;c.height=h;const g=c.getContext('2d');
+    const img=g.createImageData(w,h),d=img.data;let p=0;
+    for(let i=0;i+1<rl.length;i+=2){const v=rl[i+1],R=v>>11&31,G=v>>5&63,B=v&31,r8=R<<3|R>>2,g8=G<<2|G>>4,b8=B<<3|B>>2;
+      for(let e=p+rl[i];p<e&&p<w*h;p++){d[p*4]=r8;d[p*4+1]=g8;d[p*4+2]=b8;d[p*4+3]=255}}
+    g.putImageData(img,0,0)}catch(e){}
+  shotBusy=false;
+}
+function shotSoon(){clearTimeout(shotT);shotT=setTimeout(shot,250)}
+function bindScreen(){const c=$('#screen');c.title='Клік — як дотик до екрана: краї гортають сторінки, карта і погода показують деталі';
+  c.onclick=e=>{const r=c.getBoundingClientRect();const x=Math.round((e.clientX-r.left)/r.width*c.width),y=Math.round((e.clientY-r.top)/r.height*c.height);
+    post('/api/touch',{x,y}).then(()=>{refresh();shotSoon()}).catch(err=>toast(err.message,true))}}
+
+/* ---------- alerts map ---------- */
+let M=null,LVL='',hover=-1;
+const COL=[[0,148,0],[255,200,0],[232,0,0]],LINE=[[0,100,0],[180,148,0],[152,0,0]];
+async function loadMap(){
+  if(M)return;
+  const [h,bin]=await Promise.all([getJ('/api/hromadas'),api('/api/map').then(r=>r.arrayBuffer())]);
+  const b=new Uint8Array(bin),pix=new Uint16Array(h.w*h.h);let p=0;
+  for(let i=0;i+2<b.length;i+=3){const v=b[i]|b[i+1]<<8;pix.fill(v,p,p+b[i+2]);p+=b[i+2]}
+  const nd=new Set(['UA-40','UA-43'].map(c=>h.oblasts.indexOf(c)));
+  M={w:h.w,h:h.h,pix,ob:h.oblasts,list:h.list,nd,cx:[],cy:[]};
+  // centroid of every hromada for the home marker
+  const sx=new Float64Array(h.list.length),sy=new Float64Array(h.list.length),n=new Uint32Array(h.list.length);
+  for(let i=0;i<pix.length;i++){const v=pix[i];if(!v)continue;const k=(v&0xfff)-1;sx[k]+=i%h.w;sy[k]+=Math.floor(i/h.w);n[k]++}
+  for(let k=0;k<n.length;k++){M.cx[k]=sx[k]/n[k];M.cy[k]=sy[k]/n[k]}
+  fillOblasts();
+}
+let blink=false;setInterval(()=>{blink=!blink;if(view==='alerts'&&M&&ST.alerts&&ST.alerts.home>=0&&+(LVL[ST.alerts.home]||0))drawMap()},1000);
+function drawMap(){
+  if(!M)return;const homeIdx=ST.alerts?ST.alerts.home:-1,hc=(S.home_color||'#2f8cff').slice(1),homeRgb=[0,2,4].map(i=>parseInt(hc.substr(i,2),16));const S3=3,c=$('#map');c.width=M.w*S3;c.height=M.h*S3;
+  const off=new OffscreenCanvas(M.w,M.h),og=off.getContext('2d'),img=og.createImageData(M.w,M.h),d=img.data;
+  for(let i=0;i<M.pix.length;i++){const v=M.pix[i];if(!v)continue;const k=(v&0xfff)-1,lv=+(LVL[k]||0),nd=M.nd.has(M.list[k][0]);
+    let c3=v&0x8000?[24,28,24]:nd?(v&0x4000?[50,50,50]:[74,74,74]):(v&0x4000?LINE[lv]:COL[lv]);
+    if(k===homeIdx&&!(v&0x8000)&&!(lv&&blink))c3=homeRgb;
+    if(k===hover&&!(v&0x8000))c3=c3.map(x=>Math.min(255,x+70));
+    d[i*4]=c3[0];d[i*4+1]=c3[1];d[i*4+2]=c3[2];d[i*4+3]=255}
+  og.putImageData(img,0,0);const g=c.getContext('2d');g.imageSmoothingEnabled=false;g.drawImage(off,0,0,c.width,c.height);
+  const home=ST.alerts?ST.alerts.home:-1;
+  if(home>=0){const x=M.cx[home]*S3+S3/2,y=M.cy[home]*S3+S3/2;g.lineWidth=3;g.strokeStyle='#000';g.beginPath();g.arc(x,y,7,0,7);g.stroke();
+    g.fillStyle='#fff';g.beginPath();g.arc(x,y,5,0,7);g.fill()}
+}
+function mapAt(e){const c=$('#map'),r=c.getBoundingClientRect(),x=Math.floor((e.clientX-r.left)/r.width*M.w),y=Math.floor((e.clientY-r.top)/r.height*M.h);
+  if(x<0||y<0||x>=M.w||y>=M.h)return -1;const v=M.pix[y*M.w+x];return v?(v&0xfff)-1:-1}
+const hName=k=>`${M.list[k][1]} · ${OBL[M.ob[M.list[k][0]]]||M.ob[M.list[k][0]]}`;
+function bindMap(){
+  const c=$('#map'),tip=$('#tip');
+  c.onmousemove=e=>{if(!M)return;const k=mapAt(e);if(k!==hover){hover=k;drawMap()}
+    if(k<0){tip.style.display='none';return}const lv=+(LVL[k]||0);
+    tip.innerHTML=`${esc(hName(k))} <span class="tag ${'gyr'[lv]}">${LV[lv]}</span>`;tip.style.display='block';
+    const br=c.parentNode.getBoundingClientRect();let x=e.clientX-br.left+14;if(x+tip.offsetWidth>br.width)x=e.clientX-br.left-tip.offsetWidth-14;
+    tip.style.left=x+'px';tip.style.top=(e.clientY-br.top+14)+'px'};
+  c.onmouseleave=()=>{tip.style.display='none';hover=-1;drawMap()};
+  c.onclick=e=>{const k=mapAt(e);if(k<0)return;const lv=+(LVL[k]||0);
+    $('#pick').innerHTML=`<span><b>${esc(M.list[k][1])}</b> <span class="lbl">${esc(OBL[M.ob[M.list[k][0]]]||'')}</span> <span class="tag ${'gyr'[lv]}">${LV[lv]}</span></span>`+
+      (k===ST.alerts.home?'<span class="lbl">домашня громада</span>':`<button class="btn pri" onclick="setHome(${k})">Зробити домашньою</button>`)};
+}
+function setHome(k){save({home_oblast:M.ob[M.list[k][0]],home_hromada:M.list[k][1]}).then(()=>setTimeout(loadAlerts,300))}
+function fillOblasts(){if(!M)return;const s=$('#hOblast');
+  s.innerHTML=M.ob.map(c=>[c,OBL[c]||c]).sort((a,b)=>a[1].localeCompare(b[1],'uk')).map(([c,n])=>`<option value="${c}">${esc(n)}</option>`).join('');
+  s.onchange=()=>fillHromadas(s.value,'');
+  $('#hHromada').onchange=e=>{if(e.target.value)save({home_oblast:$('#hOblast').value,home_hromada:e.target.value}).then(()=>setTimeout(loadAlerts,300))};
+  fillHome()}
+function fillHome(){if(!M||!S.home_oblast)return;if(document.activeElement===$('#hOblast')||document.activeElement===$('#hHromada'))return;
+  $('#hOblast').value=S.home_oblast;fillHromadas(S.home_oblast,S.home_hromada)}
+function fillHromadas(code,sel){const o=M.ob.indexOf(code);
+  const names=[...new Set(M.list.filter(x=>x[0]===o).map(x=>x[1]))].sort((a,b)=>a.localeCompare(b,'uk'));
+  $('#hHromada').innerHTML=(sel?'':'<option value="">— виберіть —</option>')+names.map(n=>`<option${n===sel?' selected':''}>${esc(n)}</option>`).join('')}
+async function loadAlerts(){
+  try{await loadMap();const a=await getJ('/api/alerts');LVL=a.levels||'';ST.alerts=Object.assign(ST.alerts||{},a);drawMap();
+    $('#aAge').textContent=a.valid?`${a.age} с тому · HTTP ${a.http}`:`немає даних (HTTP ${a.http})`;
+    $('#aCounts').innerHTML=`<span class="tag r">${a.red}</span><span class="tag y">${a.yellow}</span>`;
+    $('#aUnm').textContent=a.unmatched;$('#aUnmList').innerHTML=(a.unmatched_names||[]).map(n=>`<div>${esc(n)}</div>`).join('');
+    const by={};for(let k=0;k<LVL.length;k++){const lv=+LVL[k];if(!lv)continue;const o=M.ob[M.list[k][0]];by[o]=by[o]||[0,0,0];by[o][lv]++}
+    const rows=Object.entries(by).sort((a,b)=>b[1][2]-a[1][2]||b[1][1]-a[1][1]);
+    $('#aOblasts').innerHTML=rows.length?rows.map(([o,c])=>`<div><span>${esc(OBL[o]||o)}</span><span>${c[2]?`<span class="tag r">${c[2]}</span> `:''}${c[1]?`<span class="tag y">${c[1]}</span>`:''}</span></div>`).join(''):'<div><span class="lbl">Тривог немає</span></div>';
+  }catch(e){toast('Карта: '+e.message,true)}
+}
+
+/* ---------- system ---------- */
+async function scan(btn){btn.disabled=true;toast('Пошук мереж…');
+  try{await post('/api/wifi/scan');let r;for(let i=0;i<20;i++){await new Promise(z=>setTimeout(z,800));r=await getJ('/api/wifi/scan');if(!r.running)break}
+    const n=[...new Map(r.networks.sort((a,b)=>b.rssi-a.rssi).map(x=>[x.ssid,x])).values()];
+    $('#ssids').innerHTML=n.map(x=>`<option value="${esc(x.ssid)}">${x.rssi} dBm${x.secure?'':' · відкрита'}</option>`).join('');
+    toast(`Знайдено мереж: ${n.length}`)}catch(e){toast('Помилка: '+e.message,true)}btn.disabled=false}
+async function waitBack(msg){toast(msg);await new Promise(z=>setTimeout(z,4000));
+  for(let i=0;i<40;i++){try{await getJ('/api/status');location.reload();return}catch(e){}await new Promise(z=>setTimeout(z,1500))}
+  toast('Пристрій не відповідає',true)}
+async function reboot(){if(!confirm('Перезавантажити Prospector?'))return;try{await post('/api/reboot')}catch(e){}waitBack('Перезавантаження…')}
+async function usbBoot(){if(!confirm('Перезавантажити в режим прошивки по USB? Екран і мережа вимкнуться, доки пристрій не прошиють або не натиснуть RST.'))return;
+  try{await post('/api/bootloader')}catch(e){}toast('Пристрій у режимі прошивки по USB')}
+async function factory(){if(!confirm('Скинути всі налаштування до заводських і перезавантажити?'))return;try{await post('/api/reset')}catch(e){}waitBack('Скидання…')}
+function upload(f){if(!f)return;const x=new XMLHttpRequest(),pr=$('#fwProg'),msg=$('#fwMsg');pr.style.display='block';msg.textContent='';
+  x.upload.onprogress=e=>{if(e.lengthComputable){pr.firstChild.style.width=(e.loaded/e.total*100)+'%';msg.textContent=Math.round(e.loaded/e.total*100)+'%'}};
+  x.onload=()=>{$('#fwFile').value='';if(x.status===200){msg.textContent='Готово';waitBack('Прошивку оновлено, перезавантаження…')}else{msg.textContent='Помилка '+x.status;toast('Оновлення не вдалося',true)}};
+  x.onerror=()=>{msg.textContent='Помилка зв\'язку';toast('Оновлення не вдалося',true)};
+  const fd=new FormData();fd.append('firmware',f);x.open('POST','/api/update');x.send(fd)}
+async function backup(){const s=await getJ('/api/settings');const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([JSON.stringify(s,null,2)],{type:'application/json'}));a.download=`prospector-${new Date().toISOString().slice(0,10)}.json`;a.click()}
+async function restore(f){if(!f)return;try{const o=JSON.parse(await f.text());await save(o);S=await getJ('/api/settings');fillSettings()}catch(e){toast('Файл не підходить: '+e.message,true)}$('#rsFile').value=''}
+
+/* ---------- log ---------- */
+let logPos=0,logPaused=false;
+async function pollLog(){if(view!=='log'||logPaused)return;
+  try{const r=await api('/api/log?from='+logPos);const t=await r.text();logPos=+r.headers.get('X-Log-Pos')||logPos;
+    if(t){const el=$('#log');el.textContent+=t;if(el.textContent.length>300000)el.textContent=el.textContent.slice(-200000);if($('#logFollow').checked)el.scrollTop=el.scrollHeight}}catch(e){}}
+
+/* ---------- router ---------- */
+function route(){const v=(location.hash.match(/^#\/(\w+)/)||[])[1]||'dashboard';view=$('#v-'+v)?v:'dashboard';
+  $$('section.view').forEach(s=>s.classList.toggle('on',s.id==='v-'+view));
+  $$('#nav a').forEach(a=>a.classList.toggle('on',a.getAttribute('href')==='#/'+view));
+  if(view==='dashboard')shot();if(view==='alerts')loadAlerts();if(view==='log')pollLog()}
+window.onhashchange=route;
+(async()=>{bind();bindMap();bindScreen();
+  try{S=await getJ('/api/settings');fillSettings()}catch(e){toast('Немає зв\'язку з пристроєм',true)}
+  await refresh();route();
+  setInterval(refresh,2500);setInterval(shot,1200);setInterval(pollLog,1000);
+  setInterval(()=>{if(view==='alerts')loadAlerts()},15000);
+  setInterval(async()=>{if(view!=='dashboard'){try{const s=await getJ('/api/settings');if(JSON.stringify(s)!==JSON.stringify(S)){S=s;fillSettings()}}catch(e){}}},10000);
+})();
+</script>
+</body>
+</html>

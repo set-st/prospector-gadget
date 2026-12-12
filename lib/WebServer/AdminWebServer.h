@@ -1,0 +1,438 @@
+// AdminWebServer.h - web admin (web/index.html, gzipped into include/web_index.h) and its JSON API.
+#pragma once
+
+#include <Arduino.h>
+#include <WiFi.h>
+#include <WebServer.h>
+#include <ArduinoJson.h>
+#include <Update.h>
+#include <esp_ota_ops.h>
+#include "esp32-hal-tinyusb.h"
+#include <Adafruit_GFX.h>
+
+#include "AlertsDisplay.h"
+#include "Weather.h"
+#include "Buzzer.h"
+#include "settings.h"
+#include "log.h"
+#include "web_index.h"
+
+// Defined in main.cpp
+extern Settings cfg;
+extern AlertsData alerts;
+extern WeatherData weather;
+extern void weatherLocation(float& lat, float& lon);
+extern GFXcanvas16* canvas;
+extern float ambientLight, proximity;
+extern bool apMode, apdsOk;
+extern uint8_t backlightLevel;
+extern bool rebootPending;
+extern void showPage(int page);
+extern void nextPage(int dir);
+extern int getCurrentPage();
+extern void applySettings(uint32_t changed);
+extern void tapAt(int x, int y);
+extern void playSignal(int what, int tune);
+extern Buzzer buzzer;
+
+static WebServer* gWebServer = nullptr;
+
+class AdminWebServer {
+public:
+    explicit AdminWebServer(int port = 80) {
+        gWebServer = new WebServer(port);
+        auto& s = *gWebServer;
+        s.on("/", HTTP_GET, handleRoot);
+        s.on("/api/status", HTTP_GET, handleStatus);
+        s.on("/api/settings", HTTP_GET, handleGetSettings);
+        s.on("/api/settings", HTTP_POST, handleSetSettings);
+        s.on("/api/page", HTTP_POST, handlePage);
+        s.on("/api/page/next", HTTP_POST, [] { if (guard()) { nextPage(1); sendPage(); } });
+        s.on("/api/page/prev", HTTP_POST, [] { if (guard()) { nextPage(-1); sendPage(); } });
+        s.on("/api/screen", HTTP_GET, handleScreen);
+        // {"play": "alarm" | "clear" | "threat" | "stop", "tune": n}
+        s.on("/api/buzzer", HTTP_POST, [] {
+            if (!guard()) return;
+            JsonDocument in;
+            deserializeJson(in, gWebServer->arg("plain"));
+            String what = in["play"] | "alarm";
+            int tune = in["tune"] | -1;
+            if (what == "stop") buzzer.stop();
+            else playSignal(what == "clear" ? 1 : what == "threat" ? 2 : 0, constrain(tune, -1, 2));
+            sendOk();
+        });
+        s.on("/api/touch", HTTP_POST, [] {
+            if (!guard()) return;
+            JsonDocument in;
+            deserializeJson(in, gWebServer->arg("plain"));
+            tapAt(in["x"] | 140, in["y"] | 120);
+            sendPage();
+        });
+        s.on("/api/alerts", HTTP_GET, handleAlerts);
+        s.on("/api/feed", HTTP_GET, handleFeed);
+        s.on("/api/hromadas", HTTP_GET, handleHromadas);
+        s.on("/api/map", HTTP_GET, handleMap);
+        s.on("/api/wifi/scan", HTTP_POST, handleScanStart);
+        s.on("/api/wifi/scan", HTTP_GET, handleScanResult);
+        s.on("/api/log", HTTP_GET, handleLog);
+        s.on("/api/reboot", HTTP_POST, [] { if (guard()) { sendOk(); delay(500); ESP.restart(); } });
+        s.on("/api/reset", HTTP_POST, [] {
+            if (!guard()) return;
+            Settings::erase();
+            sendOk();
+            delay(500);
+            ESP.restart();
+        });
+        s.on("/api/update", HTTP_POST, handleUpdate, handleUpdateUpload);
+        // Restart into the ROM USB download mode (esptool over USB, e.g. to change the partition table)
+        s.on("/api/bootloader", HTTP_POST, [] {
+            if (!guard()) return;
+            sendOk();
+            delay(500);
+            logf("[Boot] -> USB download mode\n");
+            usb_persist_restart(RESTART_BOOTLOADER);
+        });
+        s.onNotFound([] { gWebServer->send(404, "text/plain", "Not found"); });
+        const char* keep[] = {"Authorization"};
+        s.collectHeaders(keep, 1);
+    }
+
+    void begin() {
+        gWebServer->begin();
+        logf("[Web] admin on port 80\n");
+    }
+    void handleClient() { gWebServer->handleClient(); }
+
+private:
+    // Whole UI and API behind basic auth when "login" is on
+    static bool guard() {
+        if (!cfg.login || !cfg.pass.length()) return true;
+        if (gWebServer->authenticate(cfg.user.c_str(), cfg.pass.c_str())) return true;
+        gWebServer->requestAuthentication(BASIC_AUTH, "Prospector");
+        return false;
+    }
+
+    static void sendJson(const JsonDocument& d, int code = 200) {
+        String out;
+        serializeJson(d, out);
+        gWebServer->sendHeader("Cache-Control", "no-store");
+        gWebServer->send(code, "application/json", out);
+    }
+    static void sendOk() { gWebServer->send(200, "application/json", "{\"ok\":true}"); }
+    static void sendError(int code, const char* msg) {
+        JsonDocument d;
+        d["error"] = msg;
+        sendJson(d, code);
+    }
+    static void sendPage() {
+        JsonDocument d;
+        d["page"] = getCurrentPage();
+        sendJson(d);
+    }
+
+    static void handleRoot() {
+        if (!guard()) return;
+        gWebServer->sendHeader("Content-Encoding", "gzip");
+        gWebServer->sendHeader("Cache-Control", "no-cache");
+        gWebServer->send_P(200, "text/html; charset=utf-8", (const char*)WEB_INDEX_GZ, WEB_INDEX_GZ_LEN);
+    }
+
+    static void handleStatus() {
+        if (!guard()) return;
+        JsonDocument d;
+        d["version"] = FW_VERSION;
+        d["build"] = __DATE__ " " __TIME__;
+        d["hostname"] = cfg.hostname;
+        d["ip"] = apMode && WiFi.status() != WL_CONNECTED ? WiFi.softAPIP().toString() : WiFi.localIP().toString();
+        d["mac"] = WiFi.macAddress();
+        d["ssid"] = WiFi.SSID();
+        d["wifi"] = WiFi.status() == WL_CONNECTED;
+        d["rssi"] = WiFi.RSSI();
+        d["ap"] = apMode;
+        d["uptime"] = millis() / 1000;
+        d["heap"] = ESP.getFreeHeap();
+        d["heap_min"] = ESP.getMinFreeHeap();
+        d["psram"] = ESP.getFreePsram();
+        d["page"] = getCurrentPage();
+        d["apds"] = apdsOk;
+        if (!isnan(ambientLight)) d["light"] = (int)ambientLight;
+        if (!isnan(proximity)) d["prox"] = (int)proximity;
+        d["backlight"] = backlightLevel;
+        d["power"] = cfg.power;
+        d["auto_bright"] = cfg.autoBright;
+        d["brightness"] = cfg.brightness;
+        d["auto_rotate"] = cfg.autoRotate;
+        d["reboot_pending"] = rebootPending;
+        d["time"] = (uint32_t)time(nullptr);
+        const esp_partition_t* run = esp_ota_get_running_partition();
+        const esp_partition_t* next = esp_ota_get_next_update_partition(nullptr);
+        d["partition"] = run ? run->label : "?";
+        d["slot_size"] = next ? next->size : 0;
+        d["sketch_size"] = ESP.getSketchSize();
+        JsonObject a = d["alerts"].to<JsonObject>();
+        fillAlerts(a, false);
+        JsonObject w = d["weather"].to<JsonObject>();
+        w["valid"] = weather.valid;
+        w["age"] = weather.valid ? (long)((millis() - weather.updatedAt) / 1000) : -1;
+        w["http"] = weather.lastHttpCode;
+        float lat, lon;
+        weatherLocation(lat, lon);
+        w["lat"] = lat;
+        w["lon"] = lon;
+        if (weather.valid) {
+            w["temp"] = weather.temp;
+            w["feels"] = weather.feels;
+            w["humidity"] = weather.humidity;
+            w["wind"] = weather.wind;
+            w["code"] = weather.code;
+            w["text"] = wmoText(weather.code);
+        }
+        sendJson(d);
+    }
+
+    static void fillAlerts(JsonObject a, bool full) {
+        a["valid"] = alerts.valid;
+        a["age"] = alerts.valid ? (long)((millis() - alerts.updatedAt) / 1000) : -1;
+        a["http"] = alerts.lastHttpCode;
+        a["home_alarm"] = alerts.homeAlarm;
+        a["home"] = alerts.home;
+        a["home_level"] = alerts.home >= 0 ? alerts.level[alerts.home] : 0;
+        int red = 0, yellow = 0;
+        for (int i = 0; i < MAP_UA_HROMADAS; i++) {
+            if (alerts.level[i] == ALERT_RED) red++;
+            else if (alerts.level[i] == ALERT_YELLOW) yellow++;
+        }
+        a["red"] = red;
+        a["yellow"] = yellow;
+        a["unmatched"] = alerts.unmatched;
+        if (!full) return;
+        JsonArray u = a["unmatched_names"].to<JsonArray>();
+        for (int i = 0; i < alerts.unmatched && i < AlertsData::MAX_UNMATCHED; i++) u.add(alerts.unmatchedNames[i]);
+        char lv[MAP_UA_HROMADAS + 1];
+        for (int i = 0; i < MAP_UA_HROMADAS; i++) lv[i] = '0' + alerts.level[i];
+        lv[MAP_UA_HROMADAS] = 0;
+        a["levels"] = lv;
+    }
+
+    static void handleAlerts() {
+        if (!guard()) return;
+        JsonDocument d;
+        fillAlerts(d.to<JsonObject>(), true);
+        sendJson(d);
+    }
+
+    // Compact feed for other devices on the LAN: they poll this instead of map.megainet.art,
+    // so the API quota is spent once, here. Cached 30 s on the client side.
+    static void handleFeed() {
+        if (!guard()) return;
+        JsonDocument d;
+        d["updated"] = alerts.valid ? (uint32_t)(time(nullptr) - (millis() - alerts.updatedAt) / 1000) : 0;
+        d["age"] = alerts.valid ? (long)((millis() - alerts.updatedAt) / 1000) : -1;
+        d["valid"] = alerts.valid;
+        d["home_oblast"] = cfg.homeOblast;
+        d["home_hromada"] = cfg.homeHromada;
+        if (alerts.home >= 0) {
+            d["home_level"] = alerts.level[alerts.home];
+            if (alerts.since[alerts.home]) d["home_since"] = alerts.since[alerts.home];
+        }
+        d["home_alarm"] = alerts.homeAlarm;
+        int red = 0, yellow = 0;
+        for (int i = 0; i < MAP_UA_HROMADAS; i++) {
+            if (alerts.level[i] == ALERT_RED) red++;
+            else if (alerts.level[i] == ALERT_YELLOW) yellow++;
+        }
+        d["red"] = red;
+        d["yellow"] = yellow;
+        // one char per hromada in map order ('0' none, '1' threat, '2' alert); index = /api/hromadas list
+        char lv[MAP_UA_HROMADAS + 1];
+        for (int i = 0; i < MAP_UA_HROMADAS; i++) lv[i] = '0' + alerts.level[i];
+        lv[MAP_UA_HROMADAS] = 0;
+        d["levels"] = lv;
+        String out;
+        serializeJson(d, out);
+        gWebServer->sendHeader("Cache-Control", "max-age=30");
+        gWebServer->send(200, "application/json", out);
+    }
+
+    static void handleGetSettings() {
+        if (!guard()) return;
+        JsonDocument d;
+        cfg.toJson(d.to<JsonObject>(), false);
+        sendJson(d);
+    }
+
+    static void handleSetSettings() {
+        if (!guard()) return;
+        JsonDocument in;
+        if (deserializeJson(in, gWebServer->arg("plain")) || !in.is<JsonObject>())
+            return sendError(400, "bad JSON");
+        uint32_t ch = cfg.fromJson(in.as<JsonObjectConst>());
+        if (ch) {
+            cfg.save();
+            applySettings(ch);
+        }
+        JsonDocument d;
+        d["ok"] = true;
+        d["reboot"] = rebootPending;
+        sendJson(d);
+    }
+
+    static void handlePage() {
+        if (!guard()) return;
+        JsonDocument in;
+        deserializeJson(in, gWebServer->arg("plain"));
+        if (in["page"].is<int>()) showPage(in["page"].as<int>());
+        else nextPage(in["dir"] | 1);
+        sendPage();
+    }
+
+    // Frame buffer, run-length encoded: (uint16 count, uint16 RGB565) little endian
+    static void handleScreen() {
+        if (!guard()) return;
+        if (!canvas) return sendError(503, "no display");
+        size_t px = canvas->width() * canvas->height();
+        static uint16_t* rle = nullptr;
+        if (!rle) rle = (uint16_t*)ps_malloc(px * 4);
+        if (!rle) return sendError(503, "no memory");
+        const uint16_t* b = canvas->getBuffer();
+        size_t n = 0;
+        for (size_t i = 0; i < px;) {
+            uint16_t c = b[i];
+            size_t j = i + 1;
+            while (j < px && b[j] == c && j - i < 65535) j++;
+            rle[n++] = j - i;
+            rle[n++] = c;
+            i = j;
+        }
+        gWebServer->sendHeader("X-Width", String(canvas->width()));
+        gWebServer->sendHeader("X-Height", String(canvas->height()));
+        gWebServer->sendHeader("Cache-Control", "no-store");
+        gWebServer->setContentLength(n * 2);
+        gWebServer->send(200, "application/octet-stream", "");
+        gWebServer->client().write((const uint8_t*)rle, n * 2);
+    }
+
+    // Hromada table for the web map: [[oblast index, "name"], ...]
+    static void handleHromadas() {
+        if (!guard()) return;
+        auto& s = *gWebServer;
+        s.sendHeader("Cache-Control", "max-age=86400");
+        s.setContentLength(CONTENT_LENGTH_UNKNOWN);
+        s.send(200, "application/json", "");
+        String chunk = "{\"w\":" + String(MAP_UA_W) + ",\"h\":" + String(MAP_UA_H) + ",\"oblasts\":[";
+        for (int i = 0; i < MAP_UA_OBLASTS; i++) {
+            if (i) chunk += ',';
+            chunk += '"';
+            chunk += MAP_UA_OBLAST_CODES[i];
+            chunk += '"';
+        }
+        chunk += "],\"list\":[";
+        for (int i = 0; i < MAP_UA_HROMADAS; i++) {
+            if (i) chunk += ',';
+            chunk += '[';
+            chunk += MAP_UA_HROMADA[i].oblast;
+            chunk += ",\"";
+            for (const char* p = MAP_UA_HROMADA[i].name; *p; p++) {
+                if (*p == '"' || *p == '\\') chunk += '\\';
+                chunk += *p;
+            }
+            chunk += "\"]";
+            if (chunk.length() > 1400) {
+                s.sendContent(chunk);
+                chunk = "";
+            }
+        }
+        chunk += "]}";
+        s.sendContent(chunk);
+        s.sendContent("");
+    }
+
+    // RLE map: (lo, hi, count) triples, value = hromada index + 1 | 0x8000 oblast border | 0x4000 raion border
+    static void handleMap() {
+        if (!guard()) return;
+        gWebServer->sendHeader("Cache-Control", "max-age=86400");
+        gWebServer->setContentLength(MAP_UA_RLE_LEN);
+        gWebServer->send(200, "application/octet-stream", "");
+        gWebServer->client().write(MAP_UA_RLE, MAP_UA_RLE_LEN);
+    }
+
+    static void handleScanStart() {
+        if (!guard()) return;
+        if (WiFi.scanComplete() != WIFI_SCAN_RUNNING) {
+            WiFi.scanDelete();
+            WiFi.scanNetworks(true);
+        }
+        sendOk();
+    }
+
+    static void handleScanResult() {
+        if (!guard()) return;
+        int n = WiFi.scanComplete();
+        JsonDocument d;
+        d["running"] = n == WIFI_SCAN_RUNNING;
+        JsonArray arr = d["networks"].to<JsonArray>();
+        for (int i = 0; i < n; i++) {
+            if (!WiFi.SSID(i).length()) continue;
+            JsonObject o = arr.add<JsonObject>();
+            o["ssid"] = WiFi.SSID(i);
+            o["rssi"] = WiFi.RSSI(i);
+            o["secure"] = WiFi.encryptionType(i) != WIFI_AUTH_OPEN;
+        }
+        sendJson(d);
+    }
+
+    // Text after position ?from=N; X-Log-Pos = position to ask for next time
+    static void handleLog() {
+        if (!guard()) return;
+        uint32_t from = gWebServer->arg("from").toInt();
+        uint32_t start = logPos > LOG_SIZE ? logPos - LOG_SIZE : 0;
+        if (from < start || from > logPos) from = start;
+        String out;
+        out.reserve(logPos - from);
+        for (uint32_t i = from; i < logPos; i++) out += logRing[i % LOG_SIZE];
+        gWebServer->sendHeader("X-Log-Pos", String(logPos));
+        gWebServer->sendHeader("Cache-Control", "no-store");
+        gWebServer->send(200, "text/plain; charset=utf-8", out);
+    }
+
+    static bool uploadOk;
+
+    static void handleUpdateUpload() {
+        HTTPUpload& up = gWebServer->upload();
+        if (up.status == UPLOAD_FILE_START) {
+            uploadOk = !cfg.login || !cfg.pass.length() ||
+                       gWebServer->authenticate(cfg.user.c_str(), cfg.pass.c_str());
+            if (!uploadOk) {
+                logf("[Update] rejected: not logged in\n");
+                return;
+            }
+            logf("[Update] start: %s\n", up.filename.c_str());
+            uploadOk = Update.begin(UPDATE_SIZE_UNKNOWN);
+            if (!uploadOk) Update.printError(Serial);
+        } else if (up.status == UPLOAD_FILE_WRITE) {
+            if (uploadOk && Update.write(up.buf, up.currentSize) != up.currentSize) {
+                Update.printError(Serial);
+                uploadOk = false;
+            }
+        } else if (up.status == UPLOAD_FILE_END) {
+            if (uploadOk) {
+                uploadOk = Update.end(true);
+                if (uploadOk) logf("[Update] done: %u bytes\n", up.totalSize);
+                else Update.printError(Serial);
+            }
+        } else if (up.status == UPLOAD_FILE_ABORTED) {
+            Update.abort();
+            uploadOk = false;
+        }
+    }
+
+    static void handleUpdate() {
+        if (!guard()) return;
+        if (!uploadOk) return sendError(400, "update failed");
+        gWebServer->send(200, "application/json", "{\"ok\":true,\"message\":\"Firmware updated. Rebooting...\"}");
+        delay(1000);
+        ESP.restart();
+    }
+};
+
+bool AdminWebServer::uploadOk = false;
