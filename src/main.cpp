@@ -295,7 +295,8 @@ void drawOutagesPage() {
     if (timeValid())
         text(timeString("%H:%M"), w - 14, 62, roboto_14, C_YELLOW, RIGHT);
 
-    const int left = 14, top = 88, width = w - 28, height = 78;
+    // Bar height is fixed (70 px) so the layout does not jump when tomorrow appears.
+    const int left = 14, top = 88, width = w - 28, height = 70;
     int n = outages.slotCount > 0 ? outages.slotCount : 24;
     float bw = (float)width / n;
     for (int i = 0; i < n; i++) {
@@ -303,6 +304,19 @@ void drawOutagesPage() {
         int x = left + (int)(i * bw);
         int x2 = left + (int)((i + 1) * bw) - 1;
         canvas->fillRect(x, top, max(1, x2 - x), height, color);
+    }
+
+    // Tomorrow as a thin strip under today's bar; drawn only when the source has published it.
+    if (outages.tomorrowCount > 0) {
+        const int stripTop = top + height + 6, stripH = 4;
+        int m = outages.tomorrowCount;
+        float tw = (float)width / m;
+        for (int i = 0; i < m; i++) {
+            uint16_t color = outages.tomorrowStatus[i] == 2 ? C_RED : outages.tomorrowStatus[i] == 1 ? C_GREEN : C_DGRAY;
+            int x = left + (int)(i * tw);
+            int x2 = left + (int)((i + 1) * tw) - 1;
+            canvas->fillRect(x, stripTop, max(1, x2 - x), stripH, color);
+        }
     }
 
     // 00 / 06 / 12 / 18 / 24 at the strip edges: first left-aligned, last right-aligned.

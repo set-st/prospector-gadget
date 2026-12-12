@@ -13,6 +13,8 @@ public:
     uint8_t status[MAX_SLOTS] = {};   // 0 unknown, 1 power, 2 outage
     String label[MAX_SLOTS];          // "HH:MM" from the API
     int slotCount = 0;
+    uint8_t tomorrowStatus[MAX_SLOTS] = {};  // same encoding as status[]
+    int tomorrowCount = 0;            // 0 = tomorrow not published for this group
     int slotMinutes = 60;
     float outageHours = 0;
     String region, group, date;
@@ -44,6 +46,14 @@ public:
             slots.add((int)status[i]);
             labels.add(label[i]);
         }
+    }
+
+    // 2 = outage (incl. half-hour and possible), 1 = power, 0 = no data.
+    static uint8_t statusCode(const char* text) {
+        if (!strcmp(text, "no") || !strcmp(text, "first") ||
+            !strcmp(text, "second") || !strcmp(text, "maybe")) return 2;
+        if (!strcmp(text, "yes")) return 1;
+        return 0;
     }
 
     bool fetch(const char* url, const char* apiKey = "") {
@@ -79,6 +89,7 @@ public:
         filter["next"]["start"] = true;
         filter["next"]["end"] = true;
         filter["next"]["active"] = true;
+        filter["tomorrow"]["slots"][0]["status"] = true;
 
         JsonDocument doc;
         DeserializationError err = deserializeJson(
@@ -98,20 +109,20 @@ public:
         JsonArray slots = doc["slots"];
         for (JsonObject slot : slots) {
             if (slotCount >= MAX_SLOTS) break;
-            const char* statusText = slot["status"] | "";
-            if (!strcmp(statusText, "no") || !strcmp(statusText, "first") ||
-                !strcmp(statusText, "second") || !strcmp(statusText, "maybe")) {
-                status[slotCount] = 2;
-            } else if (!strcmp(statusText, "yes")) {
-                status[slotCount] = 1;
-            } else {
-                status[slotCount] = 0;
-            }
+            status[slotCount] = statusCode(slot["status"] | "");
             String from = slot["from"] | "";
             label[slotCount] = from.length() >= 16 ? from.substring(11, 16) : from;
             slotCount++;
         }
         if (!slotCount) return false;
+
+        // Tomorrow is optional: null or missing means the source has not published it yet.
+        tomorrowCount = 0;
+        JsonArray tomorrowSlots = doc["tomorrow"]["slots"];
+        for (JsonObject slot : tomorrowSlots) {
+            if (tomorrowCount >= MAX_SLOTS) break;
+            tomorrowStatus[tomorrowCount++] = statusCode(slot["status"] | "");
+        }
 
         nextStart = doc["next"]["start"] | "";
         nextEnd = doc["next"]["end"] | "";
