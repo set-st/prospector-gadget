@@ -19,6 +19,7 @@
 #include "log.h"
 #include "settings.h"
 #include "AlertsDisplay.h"
+#include "Outages.h"
 #include "Weather.h"
 #include "Buzzer.h"
 #include "AdminWebServer.h"
@@ -28,20 +29,22 @@ Adafruit_ST7789 tft(TFT_CS, TFT_DC, TFT_RST);
 GFXcanvas16* canvas = nullptr;   // 280x240 frame buffer -> no flicker
 Settings cfg;
 AlertsData alerts;
+OutagesData outages;
 WeatherData weather;
 Buzzer buzzer;
 AdminWebServer* webServer = nullptr;
 bool rebootPending = false;      // network settings changed, need a restart
 
-enum Page { PAGE_CLOCK, PAGE_INFO, PAGE_ALERTS, PAGE_WEATHER, PAGE_COUNT };
+enum Page { PAGE_CLOCK, PAGE_INFO, PAGE_ALERTS, PAGE_WEATHER, PAGE_OUTAGES, PAGE_COUNT };
 static_assert(PAGE_COUNT == NUM_PAGES, "settings.h NUM_PAGES");
-static const char* PAGE_TITLES[PAGE_COUNT] = {"Годинник", "Інфо", "Тривоги", "Погода"};
+static const char* PAGE_TITLES[PAGE_COUNT] = {"Годинник", "Інфо", "Тривоги", "Погода", "Відключення"};
 
 int currentPage = PAGE_CLOCK;
 unsigned long pageStarted = 0;
 bool redrawNow = true;
 bool forceAlerts = false;
 bool forceWeather = false;
+bool forceOutages = false;
 int mapSel = -1;                 // hromada tapped on the map page
 bool mapZoomed = false;          // map page shows the home area full screen
 bool wxDetail = false;           // weather page shows the detailed forecast
@@ -203,12 +206,13 @@ void drawHeader(const char* title) {
     int w = canvas->width();
     text(title, w - 24, 26, roboto_bold_20, C_BLUE, RIGHT);
 
-    // status dots, top left: Wi-Fi, alerts feed
+    // status dots, top left: Wi-Fi, alerts feed, outages feed
     uint16_t dots[] = {
         (uint16_t)(WiFi.status() == WL_CONNECTED ? C_GREEN : C_RED),
-        (uint16_t)(alerts.valid && millis() - alerts.updatedAt < 3000UL * cfg.alertsInterval ? C_GREEN : C_RED)};
+        (uint16_t)(alerts.valid && millis() - alerts.updatedAt < 3000UL * cfg.alertsInterval ? C_GREEN : C_RED),
+        (uint16_t)(outages.valid && millis() - outages.updatedAt < 3000UL * cfg.outagesInterval ? C_GREEN : C_RED)};
     // kept clear of the panel's rounded corners (~20 px radius)
-    for (int i = 0; i < 2; i++) canvas->fillCircle(28 + i * 10, 16, 3, dots[i]);
+    for (int i = 0; i < 3; i++) canvas->fillCircle(28 + i * 10, 16, 3, dots[i]);
 }
 
 void drawClockPage() {
@@ -276,6 +280,43 @@ void drawAlertsPage() {
     text(l2, 34, 220, roboto_14, C_GRAY);
 }
 
+void drawOutagesPage() {
+    int w = canvas->width();
+    if (!outages.valid) {
+        text("Завантаження...", w / 2, 120, roboto_25, C_GRAY, CENTER);
+        if (outages.lastHttpCode != 0)
+            text("HTTP " + String(outages.lastHttpCode), w / 2, 150, roboto_14, C_GRAY, CENTER);
+        return;
+    }
+    String title = outages.group;
+    if (outages.region.length()) title += " · " + outages.region;
+    text(title, 14, 44, roboto_14, C_GRAY);
+    text("Без світла: " + String(outages.outageHours, 1) + " год", 14, 64, roboto_14, C_WHITE);
+
+    const int left = 14, top = 80, width = w - 28, height = 86;
+    int n = outages.slotCount > 0 ? outages.slotCount : 24;
+    float bw = (float)width / n;
+    for (int i = 0; i < n; i++) {
+        uint16_t color = outages.status[i] == 2 ? C_RED : outages.status[i] == 1 ? C_GREEN : C_DGRAY;
+        int x = left + (int)(i * bw);
+        int x2 = left + (int)((i + 1) * bw) - 1;
+        canvas->fillRect(x, top, max(1, x2 - x), height, color);
+    }
+    // Full HH:MM labels; step keeps neighbours from overlapping at roboto_14 (~36 px per label).
+    const int labelStep = n >= 48 ? 12 : 4;
+    for (int i = 0; i < n; i += labelStep) {
+        int x = left + (int)(i * bw) + (int)(bw / 2);
+        text(outages.label[i], x, top + height + 16, roboto_14, C_GRAY, CENTER);
+    }
+    String next = "Світло є";
+    if (outages.nextStart.length()) {
+        next = (outages.nextActive ? "Зараз " : "Наступне ") + outages.nextStart;
+        if (outages.nextEnd.length()) next += "–" + outages.nextEnd;
+    }
+    text(next, 14, 196, roboto_14, outages.nextActive ? C_RED : C_WHITE);
+    text("Оновлено " + String((millis() - outages.updatedAt) / 60000) + " хв тому", 14, 218, roboto_14, C_GRAY);
+}
+
 // Detailed forecast: next 12 hours (every 2 h) + today summary
 void drawWeatherDetail(uint16_t bg) {
     int w = canvas->width();
@@ -331,13 +372,14 @@ void drawWeatherPage() {
 void render() {
     // Red background while there is an alarm at home (like the ESPHome version),
     // except on the map page where red would hide the map.
-    bool red = cfg.alarmBg && alarmActive() && currentPage != PAGE_ALERTS;
+    bool red = cfg.alarmBg && alarmActive() && currentPage != PAGE_ALERTS && currentPage != PAGE_OUTAGES;
     canvas->fillScreen(red ? C_RED : C_BLACK);
     switch (currentPage) {
         case PAGE_CLOCK:   drawClockPage(); break;
         case PAGE_INFO:    drawInfoPage(); break;
         case PAGE_ALERTS:  drawAlertsPage(); break;
         case PAGE_WEATHER: drawWeatherPage(); break;
+        case PAGE_OUTAGES: drawOutagesPage(); break;
     }
     if (!(currentPage == PAGE_ALERTS && mapZoomed && alerts.valid))   // zoomed map: full screen
         drawHeader(PAGE_TITLES[currentPage]);
@@ -626,6 +668,13 @@ void updateAlerts() {
          alerts.lastHttpCode, alerts.homeAlarm, ESP.getFreeHeap());
 }
 
+void updateOutages() {
+    if (WiFi.status() != WL_CONNECTED) return;
+    bool ok = outages.fetch(cfg.outagesUrl.c_str(), cfg.outagesKey.c_str());
+    logf("[Outages] %s (HTTP %d), group %s, heap %u\n", ok ? "ok" : "FAILED",
+         outages.lastHttpCode, outages.group.c_str(), ESP.getFreeHeap());
+}
+
 void weatherLocation(float& lat, float& lon) {
     bool home = cfg.weatherHome && !isnan(alerts.homeLat);
     lat = home ? alerts.homeLat : cfg.weatherLat;
@@ -658,6 +707,7 @@ void applySettings(uint32_t ch) {
         forceAlerts = true;
         alertsBlockEpoch = 0;                // new key / source: the old quota block no longer applies
     }
+    if (ch & CH_OUTAGES) forceOutages = true;
     redrawNow = true;
 }
 
@@ -699,7 +749,7 @@ void loop() {
     if (otaActive) return;
 
     unsigned long now = millis();
-    static unsigned long lastAlerts = 0, lastLight = 0, lastProx = 0, lastFrame = 0, lastWeather = 0;
+    static unsigned long lastAlerts = 0, lastLight = 0, lastProx = 0, lastFrame = 0, lastWeather = 0, lastOutages = 0;
     static bool weatherOk = false;
     static bool first = true;
 
@@ -716,12 +766,17 @@ void loop() {
         lastLight = now;
         STEP(14); readLight();
     }
-    // anonymous: 300 requests/day -> at least 300 s; free key: 1000/day -> at least 120 s (720/day)
-    unsigned long alertsEvery = max((unsigned long)cfg.alertsInterval, cfg.alertsKey.length() ? 120UL : 300UL);
+    unsigned long alertsEvery = max((unsigned long)cfg.alertsInterval, 30UL);
     if ((first || forceAlerts || now - lastAlerts > 1000UL * alertsEvery) && !alertsBlocked()) {
         lastAlerts = now;
         forceAlerts = false;
         STEP(15); updateAlerts();
+        redrawNow = true;
+    }
+    if ((first || forceOutages || now - lastOutages > 1000UL * cfg.outagesInterval)) {
+        lastOutages = now;
+        forceOutages = false;
+        STEP(17); updateOutages();
         redrawNow = true;
     }
     // weather: every weather_interval minutes, retry after a minute on failure

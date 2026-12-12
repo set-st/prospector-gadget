@@ -11,6 +11,7 @@
 #include <Adafruit_GFX.h>
 
 #include "AlertsDisplay.h"
+#include "Outages.h"
 #include "Weather.h"
 #include "Buzzer.h"
 #include "settings.h"
@@ -20,6 +21,7 @@
 // Defined in main.cpp
 extern Settings cfg;
 extern AlertsData alerts;
+extern OutagesData outages;
 extern WeatherData weather;
 extern void weatherLocation(float& lat, float& lon);
 extern GFXcanvas16* canvas;
@@ -69,6 +71,7 @@ public:
             sendPage();
         });
         s.on("/api/alerts", HTTP_GET, handleAlerts);
+        s.on("/api/outages", HTTP_GET, handleOutages);
         s.on("/api/feed", HTTP_GET, handleFeed);
         s.on("/api/hromadas", HTTP_GET, handleHromadas);
         s.on("/api/map", HTTP_GET, handleMap);
@@ -171,6 +174,8 @@ private:
         d["sketch_size"] = ESP.getSketchSize();
         JsonObject a = d["alerts"].to<JsonObject>();
         fillAlerts(a, false);
+        JsonObject o = d["outages"].to<JsonObject>();
+        outages.toJson(o);
         JsonObject w = d["weather"].to<JsonObject>();
         w["valid"] = weather.valid;
         w["age"] = weather.valid ? (long)((millis() - weather.updatedAt) / 1000) : -1;
@@ -252,6 +257,13 @@ private:
         serializeJson(d, out);
         gWebServer->sendHeader("Cache-Control", "max-age=30");
         gWebServer->send(200, "application/json", out);
+    }
+
+    static void handleOutages() {
+        if (!guard()) return;
+        JsonDocument d;
+        outages.toJson(d.to<JsonObject>());
+        sendJson(d);
     }
 
     static void handleGetSettings() {

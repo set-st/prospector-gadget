@@ -7,7 +7,7 @@
 #include "config.h"
 #include "secrets.h"
 
-#define NUM_PAGES 4   // clock, info, alerts, weather (order = bit order in "pages")
+#define NUM_PAGES 5   // clock, info, alerts, weather, outages (order = bit order in "pages")
 
 // What changed in fromJson(), so the caller knows what to re-apply
 enum : uint32_t {
@@ -20,6 +20,7 @@ enum : uint32_t {
     CH_WEATHER = 64, // weather location / interval
     CH_BUZZER = 128, // buzzer pin
     CH_ANY = 256,
+    CH_OUTAGES = 512, // outages source / interval
 };
 
 struct Settings {
@@ -39,10 +40,10 @@ struct Settings {
     int brightness = 200;            // manual level 1..255
     bool autoBright = true;
     int brightMin = 35, brightMax = 95;   // % for auto brightness: dark .. bright room
-    int pageTime[NUM_PAGES] = {60, 20, 60, 30};   // seconds on screen, per page
+    int pageTime[NUM_PAGES] = {60, 20, 60, 30, 60};   // seconds on screen, per page
     bool autoRotate = true;          // off: stay on defaultPage (manual flips return to it after its time)
     int defaultPage = 0;
-    int pages = 0xF;                 // bit per page: clock, info, alerts, weather
+    int pages = 0x1F;                // bit per page: clock, info, alerts, weather, outages
     bool alarmBg = true;             // red background on home alarm
     bool wave = true;                // hand wave over the proximity sensor -> next page
     int waveLevel = 80;              // proximity reading (0..255) that counts as a hand
@@ -53,6 +54,10 @@ struct Settings {
     String homeOblast = HOME_OBLAST, homeHromada = HOME_HROMADA;
     bool mapZoom = false;            // alerts page opens zoomed to the home area
     String homeColor = "#2f8cff";    // home hromada on the map (blinks with the alert colour)
+    // outages (airmon aggregator)
+    String outagesUrl = OUTAGES_API_URL;
+    String outagesKey = "";
+    int outagesInterval = OUTAGES_INTERVAL_MS / 1000;
     // buzzer (passive piezo on a free GPIO; -1 = none)
     int buzzerPin = -1;
     int buzzerVolume = 60;           // %
@@ -100,6 +105,10 @@ struct Settings {
         o["home_hromada"] = homeHromada;
         o["home_color"] = homeColor;
         o["map_zoom"] = mapZoom;
+        o["outages_url"] = outagesUrl;
+        o["outages_key_set"] = outagesKey.length() > 0;
+        if (secrets) o["outages_key"] = outagesKey;
+        o["outages_interval"] = outagesInterval;
         o["buzzer_pin"] = buzzerPin;
         o["buzzer_volume"] = buzzerVolume;
         o["alarm_tune"] = alarmTune;
@@ -165,6 +174,13 @@ struct Settings {
         if (flag(o, "map_zoom", mapZoom)) ch |= CH_ANY;
         if (o["home_color"].is<const char*>() && strlen(o["home_color"].as<const char*>()) == 7 &&
             o["home_color"].as<const char*>()[0] == '#' && str(o, "home_color", homeColor)) ch |= CH_ANY;
+        if (str(o, "outages_url", outagesUrl)) ch |= CH_OUTAGES;
+        if (num(o, "outages_interval", outagesInterval, 30, 3600)) ch |= CH_OUTAGES;
+        if (secret(o, "outages_key", outagesKey)) ch |= CH_OUTAGES;
+        if (o["alerts_key_clear"].is<bool>() && o["alerts_key_clear"].as<bool>()) {
+            alertsKey = "";
+            ch |= CH_ALERTS;
+        }
         if (o["buzzer_pin"].is<int>() && validBuzzerPin(o["buzzer_pin"].as<int>()) &&
             num(o, "buzzer_pin", buzzerPin, -1, 46)) ch |= CH_BUZZER;
         if (num(o, "buzzer_volume", buzzerVolume, 0, 100)) ch |= CH_ANY;

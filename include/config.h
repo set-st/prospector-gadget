@@ -2,7 +2,7 @@
 // Most behaviour can be changed at runtime in the web admin (stored in NVS, see settings.h).
 #pragma once
 
-#define FW_VERSION "2.0.0"
+#define FW_VERSION "2.1.0"
 
 // ---------- Defaults for the first boot / after "reset settings" (then: web admin) ----------
 #define AP_IP       IPAddress(192, 168, 4, 1)
@@ -35,14 +35,18 @@
 #define TOUCH_EDGE 40            // left/right strip (px) that flips pages
 
 // ---------- Alerts defaults ----------
-#define ALERTS_API_URL "https://map.megainet.art/api/alerts.php"
+#define ALERTS_API_URL "http://192.168.1.58:8099/api/alerts"
 // Home alarm (red background on clock/info): red alert on this hromada
 #define HOME_OBLAST   "UA-32"            // Kyiv oblast
 #define HOME_HROMADA  "Феодосіївська"    // name as in include/map_ua.h
 
+// ---------- Outages defaults (airmon aggregator) ----------
+#define OUTAGES_API_URL "http://192.168.1.58:8099/api/outages?region=kyiv-region&group=GPV1.1"
+#define OUTAGES_INTERVAL_MS 60000
+
 // ---------- Timing defaults ----------
 // Anonymous tier of map.megainet.art: 300 requests/day. 300 s = 288/day.
-#define ALERTS_INTERVAL_MS  300000
-#define ALERTS_MIN_INTERVAL_S 300
+#define ALERTS_INTERVAL_MS  60000
+#define ALERTS_MIN_INTERVAL_S 60
 #define PAGE_SECONDS        60
 #define LIGHT_INTERVAL_MS   5000

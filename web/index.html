@@ -100,6 +100,16 @@ input[type=range]{accent-color:var(--acc);width:200px}
 .prog i{display:block;height:100%;width:0;background:var(--acc)}
 .mono{font-family:var(--mono);font-size:12px}
 @media(max-width:700px){.split{grid-template-columns:1fr}.side{display:none}.row{flex-direction:column;align-items:stretch}.row .v{justify-content:flex-start}input[type=text],input[type=password],select{width:100%}}
+.oslots{display:grid;gap:2px;padding:8px 16px}
+.oslots i{display:block;height:26px;border-radius:2px;background:#4a4a4a}
+.oslots i.on{background:#009400}
+.oslots i.out{background:#e80000}
+.oslots i.unk{background:#4a4a4a}
+.olabels{display:grid;gap:2px;padding:0 16px 6px;color:var(--muted,#8a8a86);font-size:10px}
+.olabels span{white-space:nowrap}
+.operiods{display:flex;flex-wrap:wrap;gap:6px;padding:4px 16px 8px;font-size:12px}
+.operiods span{border:1px solid #3a3a38;border-radius:999px;padding:3px 9px;background:#1c1c1a}
+.operiods span.now{border-color:#e80000;color:#ffb4a8}
 </style>
 </head>
 <body>
@@ -123,7 +133,7 @@ input[type=range]{accent-color:var(--acc);width:200px}
     <div><button class="btn ib" title="Перезавантажити" onclick="reboot()"><svg><use href="#i-reboot"/></svg></button></div>
   </div>
   <nav id="nav">
-    <a href="#/dashboard">Панель</a><a href="#/alerts">Тривоги</a><a href="#/display">Екран</a><a href="#/system">Система</a><a href="#/log">Журнал</a>
+    <a href="#/dashboard">Панель</a><a href="#/alerts">Тривоги</a><a href="#/outages">Відключення</a><a href="#/display">Екран</a><a href="#/system">Система</a><a href="#/log">Журнал</a>
   </nav>
 </div></header>
 
@@ -182,10 +192,34 @@ input[type=range]{accent-color:var(--acc);width:200px}
         <div class="row"><div class="l"><b>Карта на екрані — одразу домашня зона</b><small>Інакше вся країна; дотик до карти перемикає вигляд.</small></div><div class="v"><label class="sw"><input type="checkbox" data-k="map_zoom"><span></span></label></div></div>
         <div class="row"><div class="l"><b>Колір на карті</b><small>Під час тривоги чи загрози громада блимає цим кольором і кольором тривоги.</small></div><div class="v"><input type="color" data-k="home_color" style="width:48px;height:30px;padding:0 2px;background:var(--bg);border:1px solid var(--border);border-radius:8px"></div></div>
       </div>
-      <div class="sec" id="a-src"><div class="hd"><b>Джерело</b><small>API з картою тривог (формат map.megainet.art).</small></div>
+      <div class="sec" id="a-src"><div class="hd"><b>Джерело</b><small>API агрегатора airmon (Prospector-формат).</small></div>
         <div class="row"><div class="l"><b>Адреса API</b></div><div class="v"><input type="text" data-k="alerts_url"></div></div>
-        <div class="row"><div class="l"><b>Ключ API</b><small>Безкоштовний ключ map.megainet.art (1000 запитів на добу). Без ключа — 300 на добу. Порожнє поле — залишити збережений.</small></div><div class="v"><input type="password" data-k="alerts_key" placeholder="ak_…" autocomplete="off"></div></div>
-        <div class="row"><div class="l"><b>Інтервал оновлення</b><small>З ключем — не менше 120 с (1000 запитів на добу), без ключа — 300 с.</small></div><div class="v"><input type="number" data-k="alerts_interval" min="120" max="3600"><span class="unit">с</span></div></div>
+        <div class="row"><div class="l"><b>Ключ API</b><small>Для airmon ключ не потрібен. Порожнє поле — залишити збережений.</small></div><div class="v"><input type="password" data-k="alerts_key" placeholder="не потрібен" autocomplete="off"></div></div>
+        <div class="row"><div class="l"><b>Інтервал оновлення</b><small>60 с достатньо; сервер кешує дані.</small></div><div class="v"><input type="number" data-k="alerts_interval" min="30" max="3600"><span class="unit">с</span></div></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ OUTAGES ============ -->
+<section class="view" id="v-outages">
+  <div class="split">
+    <div class="side"><a href="#/outages" data-to="o-state">Стан</a><a href="#/outages" data-to="o-src">Джерело</a></div>
+    <div>
+      <div class="sec" id="o-state"><div class="hd"><b>Відключення</b><small>Графік з агрегатора airmon.</small></div>
+        <div class="row"><div class="l"><b>Регіон / група</b></div><div class="v mono" id="oGroup">—</div></div>
+        <div class="row"><div class="l"><b>Оновлено</b></div><div class="v mono" id="oAge">—</div></div>
+        <div class="row"><div class="l"><b>Без світла</b></div><div class="v mono" id="oHours">—</div></div>
+        <div class="row"><div class="l"><b>Наступне</b></div><div class="v mono" id="oNext">—</div></div>
+        <div class="oslots" id="oSlots"></div>
+        <div class="olabels" id="oLabels"></div>
+        <div class="operiods" id="oPeriods"></div>
+        <div class="legend"><span><i style="background:#009400"></i>Світло</span><span><i style="background:#e80000"></i>Відключення</span><span><i style="background:#4a4a4a"></i>Немає даних</span></div>
+      </div>
+      <div class="sec" id="o-src"><div class="hd"><b>Джерело</b><small>API агрегатора airmon з графіком відключень.</small></div>
+        <div class="row"><div class="l"><b>Адреса API</b><small>Повний URL з region і group.</small></div><div class="v"><input type="text" data-k="outages_url"></div></div>
+        <div class="row"><div class="l"><b>Ключ API</b><small>Для airmon ключ не потрібен; порожнє поле — залишити збережений.</small></div><div class="v"><input type="password" data-k="outages_key" placeholder="не потрібен" autocomplete="off"></div></div>
+        <div class="row"><div class="l"><b>Інтервал оновлення</b><small>Сервер кешує графік, 60 с достатньо.</small></div><div class="v"><input type="number" data-k="outages_interval" min="30" max="3600"><span class="unit">с</span></div></div>
       </div>
     </div>
   </div>
@@ -290,7 +324,7 @@ input[type=range]{accent-color:var(--acc);width:200px}
 
 <script>
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
-const PAGES=['Годинник','Інфо','Тривоги','Погода'];
+const PAGES=['Годинник','Інфо','Тривоги','Погода','Відключення'];
 const OBL={'UA-05':'Вінницька','UA-07':'Волинська','UA-09':'Луганська','UA-12':'Дніпропетровська','UA-14':'Донецька','UA-18':'Житомирська','UA-21':'Закарпатська','UA-23':'Запорізька','UA-26':'Івано-Франківська','UA-30':'м. Київ','UA-32':'Київська','UA-35':'Кіровоградська','UA-40':'м. Севастополь','UA-43':'АР Крим','UA-46':'Львівська','UA-48':'Миколаївська','UA-51':'Одеська','UA-53':'Полтавська','UA-56':'Рівненська','UA-59':'Сумська','UA-61':'Тернопільська','UA-63':'Харківська','UA-65':'Херсонська','UA-68':'Хмельницька','UA-71':'Черкаська','UA-74':'Чернівецька','UA-77':'Чернігівська'};
 const TZ=[['Київ','EET-2EEST,M3.5.0/3,M10.5.0/4'],['Варшава, Берлін, Прага','CET-1CEST,M3.5.0,M10.5.0/3'],['Лондон, Лісабон','GMT0BST,M3.5.0/1,M10.5.0'],['Стамбул','<+03>-3'],['UTC','UTC0']];
 const LV=['Спокій','Загроза','Тривога'];
@@ -466,6 +500,35 @@ async function loadAlerts(){
   }catch(e){toast('Карта: '+e.message,true)}
 }
 
+/* ---------- outages ---------- */
+async function loadOutages(){
+  try{const o=await getJ('/api/outages');
+    $('#oGroup').textContent=(o.group||'—')+' · '+(o.region||'—')+(o.date?' · '+o.date:'');
+    $('#oAge').textContent=o.valid?`${o.age} с тому · HTTP ${o.http}`:`немає даних (HTTP ${o.http})`;
+    $('#oHours').textContent=o.valid?`${o.outage_hours} год`:'—';
+    $('#oNext').textContent=o.next_start?(o.next_active?'зараз ':'')+o.next_start+(o.next_end?'–'+o.next_end:''):'світло є';
+    const slots=o.slots||[];
+    const box=$('#oSlots');box.style.gridTemplateColumns=`repeat(${Math.max(1,slots.length)},1fr)`;
+    box.innerHTML=slots.map(v=>`<i class="${v===2?'out':v===1?'on':'unk'}"></i>`).join('');
+    const labels=o.labels||[];
+    const step=slots.length>=48?6:slots.length>=24?3:1;
+    const lb=$('#oLabels');lb.style.gridTemplateColumns=`repeat(${Math.max(1,slots.length)},1fr)`;
+    let lhtml='';for(let i=0;i<labels.length;i+=step)lhtml+=`<span style="grid-column:${i+1} / span ${step}">${esc(labels[i]||'')}</span>`;
+    lb.innerHTML=lhtml;
+    let periods=[],pi=0;
+    while(pi<slots.length){
+      if(slots[pi]===2){
+        const from=pi; while(pi<slots.length&&slots[pi]===2)pi++;
+        const end=pi<labels.length?labels[pi]:'24:00';
+        const h=((pi-from)*(o.slot_minutes||60)/60).toFixed(1).replace('.0','');
+        periods.push(`<span>${labels[from]||''}–${end} <small>${h} год</small></span>`);
+      } else pi++;
+    }
+    $('#oPeriods').innerHTML=periods.length?periods.join(''):'<span class="lbl">Сьогодні відключень немає</span>';
+
+  }catch(e){toast('Відключення: '+e.message,true)}
+}
+
 /* ---------- system ---------- */
 async function scan(btn){btn.disabled=true;toast('Пошук мереж…');
   try{await post('/api/wifi/scan');let r;for(let i=0;i<20;i++){await new Promise(z=>setTimeout(z,800));r=await getJ('/api/wifi/scan');if(!r.running)break}
@@ -498,13 +561,13 @@ async function pollLog(){if(view!=='log'||logPaused)return;
 function route(){const v=(location.hash.match(/^#\/(\w+)/)||[])[1]||'dashboard';view=$('#v-'+v)?v:'dashboard';
   $$('section.view').forEach(s=>s.classList.toggle('on',s.id==='v-'+view));
   $$('#nav a').forEach(a=>a.classList.toggle('on',a.getAttribute('href')==='#/'+view));
-  if(view==='dashboard')shot();if(view==='alerts')loadAlerts();if(view==='log')pollLog()}
+  if(view==='dashboard')shot();if(view==='alerts')loadAlerts();if(view==='outages')loadOutages();if(view==='log')pollLog()}
 window.onhashchange=route;
 (async()=>{bind();bindMap();bindScreen();
   try{S=await getJ('/api/settings');fillSettings()}catch(e){toast('Немає зв\'язку з пристроєм',true)}
   await refresh();route();
   setInterval(refresh,2500);setInterval(shot,1200);setInterval(pollLog,1000);
-  setInterval(()=>{if(view==='alerts')loadAlerts()},15000);
+  setInterval(()=>{if(view==='alerts')loadAlerts();if(view==='outages')loadOutages()},15000);
   setInterval(async()=>{if(view!=='dashboard'){try{const s=await getJ('/api/settings');if(JSON.stringify(s)!==JSON.stringify(S)){S=s;fillSettings()}}catch(e){}}},10000);
 })();
 </script>
