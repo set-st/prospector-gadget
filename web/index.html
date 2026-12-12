@@ -100,13 +100,20 @@ input[type=range]{accent-color:var(--acc);width:200px}
 .prog i{display:block;height:100%;width:0;background:var(--acc)}
 .mono{font-family:var(--mono);font-size:12px}
 @media(max-width:700px){.split{grid-template-columns:1fr}.side{display:none}.row{flex-direction:column;align-items:stretch}.row .v{justify-content:flex-start}input[type=text],input[type=password],select{width:100%}}
-.oslots{display:grid;gap:2px;padding:8px 16px}
+.oslotsbox{position:relative;margin:0 16px;padding-top:18px}
+.oslotsbox .oslots{padding:4px 0 0}
+.oslots{display:grid;gap:2px}
 .oslots i{display:block;height:26px;border-radius:2px;background:#4a4a4a}
 .oslots i.on{background:#009400}
 .oslots i.out{background:#e80000}
 .oslots i.unk{background:#4a4a4a}
-.olabels{display:grid;gap:2px;padding:0 16px 6px;color:var(--muted,#8a8a86);font-size:10px}
-.olabels span{white-space:nowrap}
+.onowmark{position:absolute;top:0;transform:translateX(-50%);text-align:center;color:#f5a568;font:10px var(--mono,monospace);z-index:2;pointer-events:none;white-space:nowrap}
+.onowmark span{display:block}
+.onowmark i{display:block;width:0;height:0;margin:0 auto;border-left:5px solid transparent;border-right:5px solid transparent;border-top:7px solid #f5a568}
+.olabels{position:relative;height:17px;margin:2px 16px 6px;color:var(--muted,#8a8a86);font-size:10px}
+.olabels span{position:absolute;transform:translateX(-50%);white-space:nowrap}
+.olabels span.start{transform:none}
+.olabels span.end{transform:translateX(-100%)}
 .operiods{display:flex;flex-wrap:wrap;gap:6px;padding:4px 16px 8px;font-size:12px}
 .operiods span{border:1px solid #3a3a38;border-radius:999px;padding:3px 9px;background:#1c1c1a}
 .operiods span.now{border-color:#e80000;color:#ffb4a8}
@@ -211,7 +218,10 @@ input[type=range]{accent-color:var(--acc);width:200px}
         <div class="row"><div class="l"><b>Оновлено</b></div><div class="v mono" id="oAge">—</div></div>
         <div class="row"><div class="l"><b>Без світла</b></div><div class="v mono" id="oHours">—</div></div>
         <div class="row"><div class="l"><b>Наступне</b></div><div class="v mono" id="oNext">—</div></div>
-        <div class="oslots" id="oSlots"></div>
+        <div class="oslotsbox">
+          <div class="onowmark" id="oNow"><span id="oNowTime"></span><i></i></div>
+          <div class="oslots" id="oSlots"></div>
+        </div>
         <div class="olabels" id="oLabels"></div>
         <div class="operiods" id="oPeriods"></div>
         <div class="legend"><span><i style="background:#009400"></i>Світло</span><span><i style="background:#e80000"></i>Відключення</span><span><i style="background:#4a4a4a"></i>Немає даних</span></div>
@@ -511,10 +521,25 @@ async function loadOutages(){
     const box=$('#oSlots');box.style.gridTemplateColumns=`repeat(${Math.max(1,slots.length)},1fr)`;
     box.innerHTML=slots.map(v=>`<i class="${v===2?'out':v===1?'on':'unk'}"></i>`).join('');
     const labels=o.labels||[];
-    const step=slots.length>=48?6:slots.length>=24?3:1;
-    const lb=$('#oLabels');lb.style.gridTemplateColumns=`repeat(${Math.max(1,slots.length)},1fr)`;
-    let lhtml='';for(let i=0;i<labels.length;i+=step)lhtml+=`<span style="grid-column:${i+1} / span ${step}">${esc(labels[i]||'')}</span>`;
+    const n=slots.length;
+    const lb=$('#oLabels');
+    let lhtml='';
+    for(let k=0;k<5;k++){
+      const pct=[0,25,50,75,100][k];
+      const idx=k===4?n:Math.floor(n*k/4);
+      const text=k===4?'24:00':(labels[idx]||'');
+      const cls=k===0?'start':k===4?'end':'';
+      lhtml+=`<span class="${cls}" style="left:${pct}%">${esc(text)}</span>`;
+    }
     lb.innerHTML=lhtml;
+    const now=new Date();
+    const nowMin=now.getHours()*60+now.getMinutes()+now.getSeconds()/60;
+    const nowPct=Math.max(0,Math.min(100,nowMin/1440*100));
+    const mark=$('#oNow');
+    mark.style.display=n?'block':'none';
+    mark.style.left=nowPct+'%';
+    $('#oNowTime').textContent=String(now.getHours()).padStart(2,'0')+':'+String(now.getMinutes()).padStart(2,'0');
+    clampOutageNow();
     let periods=[],pi=0;
     while(pi<slots.length){
       if(slots[pi]===2){
@@ -528,6 +553,16 @@ async function loadOutages(){
 
   }catch(e){toast('Відключення: '+e.message,true)}
 }
+
+function clampOutageNow(){
+  const box=$('.oslotsbox'), mark=$('#oNow'), label=$('#oNowTime');
+  if(!box||!mark||!label||mark.style.display==='none')return;
+  label.style.transform='';
+  const b=box.getBoundingClientRect(), r=label.getBoundingClientRect();
+  if(r.left<b.left)label.style.transform='translateX(50%)';
+  else if(r.right>b.right)label.style.transform='translateX(-50%)';
+}
+window.addEventListener('resize',()=>{if(view==='outages')clampOutageNow()});
 
 /* ---------- system ---------- */
 async function scan(btn){btn.disabled=true;toast('Пошук мереж…');
