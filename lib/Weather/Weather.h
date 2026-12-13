@@ -4,6 +4,7 @@
 
 #include <Arduino.h>
 #include <Adafruit_GFX.h>
+#include "canvas.h"
 #include <ArduinoJson.h>
 #include <HTTPClient.h>
 #include <WiFiClient.h>
@@ -160,7 +161,7 @@ static String fmtDeg(float t) {
 }
 
 // ---------- vector icons (r = overall radius) ----------
-static void wxSun(GFXcanvas16& g, int cx, int cy, int r) {
+static void wxSun(Canvas& g, int cx, int cy, int r) {
     const uint16_t c = 0xFE40;
     for (int i = 0; i < 8; i++) {
         float a = i * PI / 4;
@@ -172,19 +173,19 @@ static void wxSun(GFXcanvas16& g, int cx, int cy, int r) {
     g.fillCircle(cx, cy, r * 0.48f, c);
 }
 
-static void wxMoon(GFXcanvas16& g, int cx, int cy, int r, uint16_t bg) {
+static void wxMoon(Canvas& g, int cx, int cy, int r, uint16_t bg) {
     g.fillCircle(cx, cy, r * 0.55f, 0xE71C);
     g.fillCircle(cx + r * 0.3f, cy - r * 0.2f, r * 0.45f, bg);
 }
 
-static void wxCloud(GFXcanvas16& g, int cx, int cy, int r, uint16_t c) {
+static void wxCloud(Canvas& g, int cx, int cy, int r, uint16_t c) {
     g.fillCircle(cx - r * 0.38f, cy + r * 0.08f, r * 0.34f, c);
     g.fillCircle(cx + r * 0.02f, cy - r * 0.16f, r * 0.46f, c);
     g.fillCircle(cx + r * 0.46f, cy + r * 0.1f, r * 0.32f, c);
     g.fillRoundRect(cx - r * 0.72f, cy + r * 0.06f, r * 1.5f, r * 0.38f, r * 0.19f, c);
 }
 
-static void drawWeatherIcon(GFXcanvas16& g, int cx, int cy, int r, int code, bool isDay, uint16_t bg) {
+static void drawWeatherIcon(Canvas& g, int cx, int cy, int r, int code, bool isDay, uint16_t bg) {
     WxKind k = wxKind(code);
     if (k == WX_CLEAR) {
         isDay ? wxSun(g, cx, cy, r) : wxMoon(g, cx, cy, r, bg);

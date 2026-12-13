@@ -83,3 +83,31 @@ inline int aaText(GFXcanvas16& c, const String& s, int x, int y, const AAFont& f
                   uint16_t color, Align align = LEFT) {
     return aaText(c, s.c_str(), x, y, f, color, align);
 }
+
+// Direct drawing (no buffer to blend into): glyph pixels with coverage >= 8/15 are drawn solid.
+inline int aaText(Adafruit_GFX& c, const char* s, int x, int y, const AAFont& f,
+                  uint16_t color, Align align = LEFT) {
+    if (align != LEFT) {
+        int w = aaWidth(f, s);
+        x -= (align == CENTER) ? w / 2 : w;
+    }
+    while (uint32_t cp = utf8Next(s)) {
+        const AAGlyph* g = aaGlyph(f, cp);
+        if (!g) { x += f.lineHeight / 3; continue; }
+        const uint8_t* bits = f.bits + g->off;
+        for (int j = 0; j < g->h; j++) {
+            for (int i = 0; i < g->w; i++) {
+                int idx = j * g->w + i;
+                uint8_t a = (idx & 1) ? (bits[idx >> 1] & 0x0F) : (bits[idx >> 1] >> 4);
+                if (a >= 8) c.drawPixel(x + g->xo + i, y + g->yo + j, color);
+            }
+        }
+        x += g->adv;
+    }
+    return x;
+}
+
+inline int aaText(Adafruit_GFX& c, const String& s, int x, int y, const AAFont& f,
+                  uint16_t color, Align align = LEFT) {
+    return aaText(c, s.c_str(), x, y, f, color, align);
+}

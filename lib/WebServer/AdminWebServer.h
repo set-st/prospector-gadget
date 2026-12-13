@@ -23,7 +23,7 @@ extern Settings cfg;
 extern AlertsData alerts;
 extern OutagesData outages;
 extern WeatherData weather;
-extern GFXcanvas16* canvas;
+extern Canvas* canvas;
 extern float ambientLight, proximity;
 extern bool apMode, apdsOk;
 extern uint8_t backlightLevel;
@@ -320,6 +320,9 @@ private:
     // Frame buffer, run-length encoded: (uint16 count, uint16 RGB565) little endian
     static void handleScreen() {
         if (!guard()) return;
+#ifdef BOARD_CYD
+        return sendError(501, "no frame buffer on this board");
+#else
         if (!canvas) return sendError(503, "no display");
         size_t px = canvas->width() * canvas->height();
         static uint16_t* rle = nullptr;
@@ -341,6 +344,7 @@ private:
         gWebServer->setContentLength(n * 2);
         gWebServer->send(200, "application/octet-stream", "");
         gWebServer->client().write((const uint8_t*)rle, n * 2);
+#endif
     }
 
     // Hromada table for the web map: [[oblast index, "name"], ...]

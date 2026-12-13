@@ -4,6 +4,7 @@
 
 #include <Arduino.h>
 #include <Adafruit_GFX.h>
+#include "canvas.h"
 #include <ArduinoJson.h>
 #include <HTTPClient.h>
 #include <WiFiClientSecure.h>
@@ -150,11 +151,11 @@ public:
     // Map with its top-left corner at (x0, y0)
     // sel = hromada to highlight (tapped), -1 = none
     // homeColor: fill of the home hromada; blink = show its alert colour instead (alternate each second)
-    void drawMap(GFXcanvas16& g, int x0, int y0, int sel = -1, uint16_t homeColor = C_BLUE, bool blink = false) const {
+    void drawMap(Canvas& g, int x0, int y0, int sel = -1, uint16_t homeColor = C_BLUE, bool blink = false) const {
         static const uint16_t fill[3] = {C_GREEN, C_YELLOW, C_RED};
         static const uint16_t line[3] = {0x0320, 0xB4A0, 0x9800};   // raion borders, darker
         int noData1 = oblastIndex("UA-40"), noData2 = oblastIndex("UA-43");
-        uint16_t* buf = g.getBuffer();
+        uint16_t* buf = frameBuffer(g);
         int cw = g.width(), ch = g.height();
         int x = 0, y = 0;
         for (int i = 0; i < MAP_UA_RLE_LEN; i += 3) {
@@ -172,12 +173,16 @@ public:
                 if (hi == home && !(v & 0x8000) && !(blink && lv)) c = homeColor;
                 if (hi == sel && !(v & 0x8000)) c = 0xFFFF;
             }
-            while (n--) {
+            while (n > 0) {
+                int seg = min(n, MAP_UA_W - x);              // stay within one map row
                 if (v) {
-                    int px = x0 + x, py = y0 + y;
-                    if (px >= 0 && px < cw && py >= 0 && py < ch) buf[py * cw + px] = c;
+                    int py = y0 + y;
+                    int xa = max(x0 + x, 0), xb = min(x0 + x + seg, cw);
+                    if (py >= 0 && py < ch && xb > xa) fillRun(g, buf, cw, xa, py, xb - xa, c);
                 }
-                if (++x == MAP_UA_W) { x = 0; y++; }
+                x += seg;
+                n -= seg;
+                if (x == MAP_UA_W) { x = 0; y++; }
             }
         }
         // the home hromada is only a few pixels here: mark its centre
@@ -189,7 +194,7 @@ public:
     }
 
     // Legend centred on cx, baseline y
-    void drawLegend(GFXcanvas16& g, int cx, int y) const {
+    void drawLegend(Canvas& g, int cx, int y) const {
         struct { uint16_t c; const char* t; } items[] = {
             {C_GREEN, "Спокій"}, {C_YELLOW, "Загроза"}, {C_RED, "Тривога"}};
         const int gap = 14, box = 9;
@@ -210,7 +215,7 @@ public:
         return (r << 11) | (g << 5) | b;
     }
 
-    void drawZoom(GFXcanvas16& g, int sel, uint16_t homeColor, bool blink) {
+    void drawZoom(Canvas& g, int sel, uint16_t homeColor, bool blink) {
         static const uint16_t fill[3] = {C_GREEN, C_YELLOW, C_RED};
         const int cw = g.width(), ch = g.height();
         int cx = homePx >= 0 ? homePx * MAP_Z_SCALE + MAP_Z_SCALE / 2 : MAP_Z_W / 2;
@@ -218,10 +223,9 @@ public:
         zoomX0 = constrain(cx - cw / 2, 0, MAP_Z_W - cw);
         zoomY0 = constrain(cy - ch / 2, 0, MAP_Z_H - ch);
         int noData1 = oblastIndex("UA-40"), noData2 = oblastIndex("UA-43");
-        uint16_t* buf = g.getBuffer();
+        uint16_t* buf = frameBuffer(g);
         for (int sy = 0; sy < ch; sy++) {
             const uint8_t* t = MAP_Z_RLE + 3 * MAP_Z_ROW[zoomY0 + sy];
-            uint16_t* out = buf + sy * cw;
             int x = 0, x1 = zoomX0 + cw;
             while (x < x1) {
                 uint16_t v = t[0] | (t[1] << 8);
@@ -239,7 +243,7 @@ public:
                 if (v & 0x8000) c = C_BLACK;                                    // oblast border
                 else if (v & 0x4000) c = shade(c, 110);                         // raion border
                 else if (v & 0x2000) c = shade(c, 175);                         // hromada border
-                for (int px = a; px < b; px++) out[px - zoomX0] = c;
+                fillRun(g, buf, cw, a - zoomX0, sy, b - a, c);
             }
         }
     }

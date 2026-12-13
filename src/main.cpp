@@ -22,6 +22,7 @@
 #include "config.h"
 #include "secrets.h"
 #include "aatext.h"
+#include "canvas.h"
 #include "log.h"
 #include "settings.h"
 #include "AlertsDisplay.h"
@@ -38,7 +39,8 @@ Xpt2046 touch(touchSpi, XPT_CS, XPT_IRQ);
 #else
 Adafruit_ST7789 tft(TFT_CS, TFT_DC, TFT_RST);
 #endif
-GFXcanvas16* canvas = nullptr;   // SCREEN_W x SCREEN_H frame buffer -> no flicker
+// SCREEN_W x SCREEN_H frame buffer on S2 (no flicker); on CYD the panel itself (no buffer fits)
+Canvas* canvas = nullptr;
 Settings cfg;
 AlertsData alerts;
 OutagesData outages;
@@ -145,6 +147,13 @@ void text(const String& str, int x, int y, const AAFont& f, uint16_t color, Alig
     aaText(*canvas, str, x, y, f, color, a);
 }
 
+// Pushes the frame buffer to the panel (no-op when drawing goes straight to the panel).
+void flushFrame() {
+#ifndef BOARD_CYD
+    tft.drawRGBBitmap(0, 0, canvas->getBuffer(), canvas->width(), canvas->height());
+#endif
+}
+
 // ==================== DISPLAY ====================
 // Full ST7789V power/gamma init, same as ESPHome's ili9xxx "ST7789V" model.
 // Adafruit's minimal sequence leaves some 240x280 panels blank.
@@ -204,6 +213,9 @@ void setupDisplay() {
     tft.setRotation(cfg.flip ? (TFT_ROTATION + 2) % 4 : TFT_ROTATION);
     tft.fillScreen(C_BLACK);
 
+#ifdef BOARD_CYD
+    canvas = &tft;
+#else
     canvas = new GFXcanvas16(tft.width(), tft.height());
     if (!canvas || !canvas->getBuffer()) {
         logln("[Display] FATAL: no memory for frame buffer");
@@ -212,13 +224,14 @@ void setupDisplay() {
         tft.print("No memory for frame buffer");
         while (true) delay(1000);
     }
+#endif
     logf("[Display] %dx%d ok, free heap %u, psram %u\n", tft.width(), tft.height(),
                   ESP.getFreeHeap(), ESP.getFreePsram());
 
     canvas->fillScreen(C_BLACK);
     text("PROSPECTOR", tft.width() / 2, 110, roboto_bold_20, C_WHITE, CENTER);
     text("Підключення до Wi-Fi...", tft.width() / 2, 140, roboto_14, C_GRAY, CENTER);
-    tft.drawRGBBitmap(0, 0, canvas->getBuffer(), canvas->width(), canvas->height());
+    flushFrame();
 }
 
 void drawHeader(const char* title) {
@@ -416,7 +429,11 @@ void drawWeatherDetail(uint16_t bg) {
 
 void drawWeatherPage() {
     int w = canvas->width();
+#ifdef BOARD_CYD
+    uint16_t bg = C_BLACK;                    // the panel cannot be read back
+#else
     uint16_t bg = canvas->getPixel(0, 0);
+#endif
     if (!weather.valid) {
         text("Завантаження...", w / 2, 120, roboto_25, C_GRAY, CENTER);
         if (weather.lastHttpCode != 0)
@@ -460,7 +477,7 @@ void render() {
     }
     if (!(currentPage == PAGE_ALERTS && mapZoomed && alerts.valid))   // zoomed map: full screen
         drawHeader(PAGE_TITLES[currentPage]);
-    tft.drawRGBBitmap(0, 0, canvas->getBuffer(), canvas->width(), canvas->height());
+    flushFrame();
 }
 
 // ==================== WIFI ====================
@@ -524,7 +541,7 @@ void setupOTA() {
         logln("[OTA] start");
         canvas->fillScreen(C_BLACK);
         aaText(*canvas, "Оновлення прошивки", canvas->width() / 2, 110, roboto_bold_20, C_WHITE, CENTER);
-        tft.drawRGBBitmap(0, 0, canvas->getBuffer(), canvas->width(), canvas->height());
+        flushFrame();
         tft.drawRect(20, 130, 240, 20, C_WHITE);
     });
     ArduinoOTA.onProgress([](unsigned int done, unsigned int total) {
