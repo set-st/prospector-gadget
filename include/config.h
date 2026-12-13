@@ -7,7 +7,11 @@
 // ---------- Defaults for the first boot / after "reset settings" (then: web admin) ----------
 #define AP_IP       IPAddress(192, 168, 4, 1)
 #define SUBNET_MASK IPAddress(255, 255, 255, 0)
+#ifdef BOARD_CYD
+#define HOSTNAME    "prospector-cyd"   // the S2 board already uses "prospector" on this network
+#else
 #define HOSTNAME    "prospector"
+#endif
 #define TZ_KYIV     "EET-2EEST,M3.5.0/3,M10.5.0/4"
 
 #ifdef BOARD_CYD
@@ -21,6 +25,7 @@
 #define TFT_DC     2
 #define TFT_RST   -1             // tied to the ESP32 reset on this board
 #define TFT_SPI_HZ 40000000
+#define STATIC_IP_DEFAULT 0      // DHCP: the S2 board holds the static 192.168.1.244
 #define TFT_ROTATION 1           // landscape 320x240; flip with the web admin if upside down
 #define DISPLAY_SELFTEST 0
 #define BACKLIGHT_PIN 21
@@ -55,6 +60,7 @@
 #define TFT_DC    33
 #define TFT_RST   38
 #define TFT_SPI_HZ 40000000
+#define STATIC_IP_DEFAULT 1
 #define DISPLAY_SELFTEST 0
 #define TFT_ROTATION 3           // landscape, 280x240 (= ESPHome rotation: 90 on this panel)
 #define BACKLIGHT_PIN 39

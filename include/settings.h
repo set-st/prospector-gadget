@@ -26,7 +26,7 @@ enum : uint32_t {
 struct Settings {
     // network
     String wifiSsid = WIFI_SSID, wifiPass = WIFI_PASSWORD, hostname = HOSTNAME;
-    bool staticIp = true;
+    bool staticIp = STATIC_IP_DEFAULT;
     String apSsid = AP_SSID, apPass = AP_PASSWORD;   // fallback hotspot
     String ip = "192.168.1.244", gateway = "192.168.1.1", subnet = "255.255.255.0", dns = "192.168.1.1";
     // time
