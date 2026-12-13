@@ -25,6 +25,7 @@ extern OutagesData outages;
 extern WeatherData weather;
 extern Canvas* canvas;
 extern float ambientLight, proximity;
+extern int ldrRaw;
 extern bool apMode, apdsOk;
 extern uint8_t backlightLevel;
 extern bool rebootPending;
@@ -165,6 +166,7 @@ private:
         d["apds"] = apdsOk;
         d["has_apds"] = HAS_APDS;                      // board has the APDS9960 (gestures, prox)
         d["board"] = BOARD_NAME;
+        if (ldrRaw >= 0) d["ldr_raw"] = ldrRaw;        // CYD: raw ADC on GPIO34
         if (!isnan(ambientLight)) d["light"] = (int)ambientLight;
         if (!isnan(proximity)) d["prox"] = (int)proximity;
         d["backlight"] = backlightLevel;
