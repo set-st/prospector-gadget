@@ -36,6 +36,7 @@ section.view{display:none}section.view.on{display:block}
 .row{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:10px 16px;border-top:1px solid var(--brd2);min-height:52px}
 .row .l{flex:1;min-width:0}.row .l b{font-weight:500;font-size:13px}
 .row .v{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.row.wx-row{flex-wrap:wrap}.row.wx-row .v{flex:1 1 100%;justify-content:flex-start;line-height:1.5;overflow-wrap:anywhere}
 input,select,button{font:inherit;color:var(--fg)}
 input[type=text],input[type=password],input[type=number],select{background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:6px 10px;min-width:0}
 input[type=text],input[type=password],select{width:230px}
@@ -254,7 +255,7 @@ input[type=range]{accent-color:var(--acc);width:200px}
         <div class="row"><div class="l"><b>Сторінка за замовчуванням</b><small>Нею починається показ, на неї ж повертається екран без автозміни.</small></div><div class="v"><select data-k="default_page" data-num="1" id="defPage"></select></div></div>
       </div>
       <div class="sec" id="d-weather"><div class="hd"><b>Погода</b><small>Дані з кешу погоди airmon (Open-Meteo, CC BY 4.0).</small></div>
-        <div class="row"><div class="l"><b>Зараз</b></div><div class="v mono" id="wxNow">—</div></div>
+        <div class="row wx-row"><div class="l"><b>Зараз</b></div><div class="v mono" id="wxNow">—</div></div>
         <div class="row"><div class="l"><b>Адреса API</b><small>Адреса airmon, наприклад http://192.168.1.58:8099.</small></div><div class="v"><input type="text" data-k="weather_url" spellcheck="false"></div></div>
         <div class="row"><div class="l"><b>Точка</b><small>Домашня громада з вкладки «Тривоги» або інша точка з кешу погоди. Список оновлюється при відкритті налаштувань.</small></div><div class="v"><select data-k="weather_point" data-num="1" id="wxPoint"><option value="0">Домашня громада</option></select></div></div>
         <div class="row"><div class="l"><b>Інтервал оновлення</b></div><div class="v"><input type="number" data-k="weather_interval" min="5" max="180"><span class="unit">хв</span></div></div>
