@@ -8,8 +8,10 @@
 #define AP_IP       IPAddress(192, 168, 4, 1)
 #define SUBNET_MASK IPAddress(255, 255, 255, 0)
 #ifdef BOARD_CYD
+#define BOARD_NAME  "cyd"              // read by the web admin to show board-specific options
 #define HOSTNAME    "prospector-cyd"   // the S2 board already uses "prospector" on this network
 #else
+#define BOARD_NAME  "s2"
 #define HOSTNAME    "prospector"
 #endif
 #define TZ_KYIV     "EET-2EEST,M3.5.0/3,M10.5.0/4"

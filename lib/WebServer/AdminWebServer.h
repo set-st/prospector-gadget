@@ -163,6 +163,8 @@ private:
         d["psram"] = ESP.getFreePsram();
         d["page"] = getCurrentPage();
         d["apds"] = apdsOk;
+        d["has_apds"] = HAS_APDS;                      // board has the APDS9960 (gestures, prox)
+        d["board"] = BOARD_NAME;
         if (!isnan(ambientLight)) d["light"] = (int)ambientLight;
         if (!isnan(proximity)) d["prox"] = (int)proximity;
         d["backlight"] = backlightLevel;
