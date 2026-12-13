@@ -375,24 +375,29 @@ void drawOutagesPage() {
     text(upd, 14, 220, roboto_14, updColor);
 }
 
-// Detailed forecast: next 12 hours (every 2 h) + today summary
+// Detailed view: today's range, wind and rain chance, then all four forecast days
 void drawWeatherDetail(uint16_t bg) {
     int w = canvas->width();
-    text("Наступні 12 годин", 30, 52, roboto_14, C_GRAY);
-    for (int i = 0; i < 6; i++) {
-        const auto& h = weather.hours[i * 2];
-        int cx = 46 + i * 38;
-        text(h.hour >= 0 ? String(h.hour) : String("--"), cx, 74, roboto_14, C_WHITE, CENTER);
-        drawWeatherIcon(*canvas, cx, 96, 13, h.code, h.day, bg);
-        text(fmtDeg(h.temp), cx, 130, roboto_14, C_WHITE, CENTER);
-        if (h.pop >= 0) text(String(h.pop) + "%", cx, 148, roboto_14, h.pop >= 50 ? 0x5D9F : C_GRAY, CENTER);
+    text("Сьогодні", 30, 52, roboto_14, C_GRAY);
+    const auto& today = weather.days[0];
+    text(fmtDeg(today.tmax) + " / " + fmtDeg(today.tmin), 30, 84, roboto_25, C_WHITE);
+    String line = "Вітер " + String(weather.wind, 1) + " м/с";
+    if (today.pop >= 0) line += "   опади " + String(today.pop) + "%";
+    text(line, 30, 108, roboto_14, C_GRAY);
+    canvas->drawFastHLine(30, 124, w - 60, C_DGRAY);
+    static const char* DOW[] = {"Нд", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"};
+    time_t now = time(nullptr);
+    for (int i = 0; i < WeatherData::DAYS; i++) {
+        int y = 146 + i * 24;
+        time_t t = now + i * 86400L;
+        struct tm tm;
+        localtime_r(&t, &tm);
+        const auto& d = weather.days[i];
+        text(timeValid() ? DOW[tm.tm_wday] : "--", 30, y, roboto_14, C_WHITE);
+        drawWeatherIcon(*canvas, 96, y - 6, 10, d.code, true, bg);
+        text(fmtDeg(d.tmax) + " / " + fmtDeg(d.tmin), 120, y, roboto_14, C_WHITE);
+        if (d.pop >= 0) text(String(d.pop) + "%", 260, y, roboto_14, d.pop >= 50 ? 0x5D9F : C_GRAY);
     }
-    canvas->drawFastHLine(30, 160, w - 60, C_DGRAY);
-    const auto& d = weather.days[0];
-    text("Сьогодні " + fmtDeg(d.tmax) + " / " + fmtDeg(d.tmin) +
-         (d.pop >= 0 ? "   опади " + String(d.pop) + "%" : String("")), 30, 184, roboto_14, C_WHITE);
-    text("Схід " + String(weather.sunrise) + "     Захід " + String(weather.sunset), 30, 206, roboto_14, C_GRAY);
-    text("Вітер " + String(weather.wind, 1) + " м/с   Вологість " + String(weather.humidity) + "%", 30, 226, roboto_14, C_GRAY);
 }
 
 void drawWeatherPage() {
@@ -733,19 +738,11 @@ void updateOutages() {
          outages.lastHttpCode, outages.group.c_str(), ESP.getFreeHeap());
 }
 
-void weatherLocation(float& lat, float& lon) {
-    bool home = cfg.weatherHome && !isnan(alerts.homeLat);
-    lat = home ? alerts.homeLat : cfg.weatherLat;
-    lon = home ? alerts.homeLon : cfg.weatherLon;
-}
-
 bool updateWeather() {
     if (WiFi.status() != WL_CONNECTED) return false;
-    float lat, lon;
-    weatherLocation(lat, lon);
-    bool ok = weather.fetch(lat, lon);
-    logf("[Weather] %s (HTTP %d) %.3f,%.3f: %.1f C, code %d\n", ok ? "ok" : "FAILED",
-         weather.lastHttpCode, lat, lon, weather.temp, weather.code);
+    bool ok = weather.fetch(cfg.weatherPoint, cfg.outagesKey.c_str());
+    logf("[Weather] %s (HTTP %d) point %d: %.1f C, code %d\n", ok ? "ok" : "FAILED",
+         weather.lastHttpCode, cfg.weatherPoint, weather.temp, weather.code);
     return ok;
 }
 
@@ -756,7 +753,6 @@ void applySettings(uint32_t ch) {
     if (ch & CH_TIME) configTzTime(cfg.tz.c_str(), cfg.ntp.c_str(), "pool.ntp.org");
     if (ch & CH_HOME) {
         alerts.setHome(cfg.homeOblast.c_str(), cfg.homeHromada.c_str());
-        if (cfg.weatherHome) forceWeather = true;
     }
     if (ch & CH_WEATHER) forceWeather = true;
     if (ch & CH_BUZZER) buzzer.begin(cfg.buzzerPin);

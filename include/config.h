@@ -43,6 +43,9 @@
 // ---------- Outages defaults (airmon aggregator) ----------
 #define OUTAGES_API_URL "http://192.168.1.58:8099/api/outages?region=kyiv-region&group=GPV1.1"
 #define OUTAGES_INTERVAL_MS 60000
+// weather from the airmon cache: compact device format, and the list of cached points
+#define WEATHER_API_URL "http://192.168.1.58:8099/api/weather/compact"
+#define WEATHER_POINTS_API_URL "http://192.168.1.58:8099/api/v1/weather/points"
 
 // ---------- Timing defaults ----------
 // Anonymous tier of map.megainet.art: 300 requests/day. 300 s = 288/day.

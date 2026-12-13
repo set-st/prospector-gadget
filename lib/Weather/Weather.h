@@ -1,4 +1,5 @@
-// Weather.h - current weather + 4-day forecast from Open-Meteo (no API key) and the weather page.
+// Weather.h - current weather and 4-day forecast from the airmon weather cache (compact format),
+// the list of cached points for the web admin, and the weather icons.
 #pragma once
 
 #include <Arduino.h>
@@ -8,6 +9,7 @@
 #include <WiFiClient.h>
 #include <time.h>
 #include "aatext.h"
+#include "config.h"
 #include "log.h"
 
 // WMO weather code -> Ukrainian text
@@ -50,6 +52,9 @@ static WxKind wxKind(int c) {
     return WX_RAIN;
 }
 
+// Data of one point as sent by airmon /api/weather/compact:
+// {"p":id,"n":name,"a":age,"t":temp,"fl":feels,"h":humidity,"w":wind,"c":code,"d":is_day,
+//  "f":[[date,code,tmax,tmin,pop], ...4 days]}
 class WeatherData {
 public:
     static const int DAYS = 4;
@@ -60,72 +65,68 @@ public:
     int humidity = 0, code = -1;
     bool day = true;
     struct { int code; float tmax, tmin; int pop; } days[DAYS] = {};
-    static const int HOURS = 12;
-    struct { int hour, code, pop; float temp; bool day; } hours[HOURS] = {};
-    char sunrise[6] = "", sunset[6] = "";
-    float lat = NAN, lon = NAN;           // location of the last successful fetch
+    String name;                  // point name on airmon, empty for unnamed points
+    int point = 0;                // point the data belongs to (0 = airmon's home point)
 
-    bool fetch(float la, float lo) {
-        char url[480];
-        snprintf(url, sizeof(url),
-                 "http://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f"
-                 "&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m,is_day"
-                 "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset"
-                 "&hourly=temperature_2m,weather_code,precipitation_probability,is_day&forecast_hours=12"
-                 "&timezone=auto&forecast_days=%d&wind_speed_unit=ms", la, lo, DAYS);
+    // pointId 0 asks airmon for its home point; the key goes out as X-Api-Key when set
+    bool fetch(int pointId, const char* key) {
+        String url = WEATHER_API_URL;
+        if (pointId > 0) url += "?point=" + String(pointId);
         WiFiClient client;
         HTTPClient http;
         http.useHTTP10(true);
         http.setTimeout(10000);
         if (!http.begin(client, url)) return false;
+        if (key && *key) http.addHeader("X-Api-Key", key);
         lastHttpCode = http.GET();
         if (lastHttpCode != HTTP_CODE_OK) {
             http.end();
             return false;
         }
-        JsonDocument doc;   // ~2 KB response
+        JsonDocument doc;   // ~250 bytes response
         DeserializationError err = deserializeJson(doc, http.getStream());
         http.end();
         if (err) {
             logf("[Weather] JSON error: %s\n", err.c_str());
             return false;
         }
-        JsonObject cur = doc["current"];
-        if (cur.isNull()) return false;
-        temp = cur["temperature_2m"] | NAN;
-        feels = cur["apparent_temperature"] | NAN;
-        wind = cur["wind_speed_10m"] | NAN;
-        humidity = cur["relative_humidity_2m"] | 0;
-        code = cur["weather_code"] | -1;
-        day = (cur["is_day"] | 1) != 0;
-        JsonObject d = doc["daily"];
-        for (int i = 0; i < DAYS; i++) {
-            days[i].code = d["weather_code"][i] | -1;
-            days[i].tmax = d["temperature_2m_max"][i] | NAN;
-            days[i].tmin = d["temperature_2m_min"][i] | NAN;
-            days[i].pop = d["precipitation_probability_max"][i] | -1;
+        if (!doc["f"].is<JsonArray>()) return false;
+        temp = doc["t"] | NAN;
+        feels = doc["fl"] | NAN;
+        wind = doc["w"] | NAN;
+        humidity = doc["h"] | 0;
+        code = doc["c"] | -1;
+        day = (doc["d"] | 1) != 0;
+        name = doc["n"] | "";
+        int i = 0;
+        for (JsonArray row : doc["f"].as<JsonArray>()) {
+            if (i >= DAYS) break;
+            days[i].code = row[1] | -1;
+            days[i].tmax = row[2] | NAN;
+            days[i].tmin = row[3] | NAN;
+            days[i].pop = row[4] | -1;
+            i++;
         }
-        // "2026-12-11T07:58" -> "07:58"
-        const char* sr = d["sunrise"][0] | "";
-        const char* ss = d["sunset"][0] | "";
-        strlcpy(sunrise, strlen(sr) >= 16 ? sr + 11 : "--:--", sizeof(sunrise));
-        strlcpy(sunset, strlen(ss) >= 16 ? ss + 11 : "--:--", sizeof(sunset));
-        JsonObject h = doc["hourly"];
-        for (int i = 0; i < HOURS; i++) {
-            const char* t = h["time"][i] | "";
-            hours[i].hour = strlen(t) >= 13 ? atoi(t + 11) : -1;
-            hours[i].temp = h["temperature_2m"][i] | NAN;
-            hours[i].code = h["weather_code"][i] | -1;
-            hours[i].pop = h["precipitation_probability"][i] | -1;
-            hours[i].day = (h["is_day"][i] | 1) != 0;
-        }
-        lat = la;
-        lon = lo;
+        point = pointId;
         valid = true;
         updatedAt = millis();
         return true;
     }
 };
+
+// Body of airmon's list of cached points (for the web admin); empty string on failure.
+static String fetchWeatherPoints(const char* key, int& httpCode) {
+    WiFiClient client;
+    HTTPClient http;
+    http.useHTTP10(true);
+    http.setTimeout(10000);
+    if (!http.begin(client, WEATHER_POINTS_API_URL)) return "";
+    if (key && *key) http.addHeader("X-Api-Key", key);
+    httpCode = http.GET();
+    String body = httpCode == HTTP_CODE_OK ? http.getString() : "";
+    http.end();
+    return body;
+}
 
 // "-3°" with no "-0"
 static String fmtDeg(float t) {

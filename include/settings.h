@@ -65,9 +65,8 @@ struct Settings {
     bool buzzYellow = false;         // short signal on "threat" too
     bool quiet = false;              // no sound at night
     int quietFrom = 23, quietTo = 7;
-    // weather (Open-Meteo)
-    bool weatherHome = true;         // use the centre of the home hromada
-    float weatherLat = 50.34f, weatherLon = 30.60f;
+    // weather (airmon cache)
+    int weatherPoint = 0;            // 0 = airmon's home point, otherwise a cached point id
     int weatherInterval = 15;        // minutes
 
     void toJson(JsonObject o, bool secrets) const {
@@ -117,9 +116,7 @@ struct Settings {
         o["quiet"] = quiet;
         o["quiet_from"] = quietFrom;
         o["quiet_to"] = quietTo;
-        o["weather_home"] = weatherHome;
-        o["weather_lat"] = weatherLat;
-        o["weather_lon"] = weatherLon;
+        o["weather_point"] = weatherPoint;
         o["weather_interval"] = weatherInterval;
         if (secrets) {
             o["wifi_pass"] = wifiPass;
@@ -190,9 +187,7 @@ struct Settings {
         if (flag(o, "quiet", quiet)) ch |= CH_ANY;
         if (num(o, "quiet_from", quietFrom, 0, 23)) ch |= CH_ANY;
         if (num(o, "quiet_to", quietTo, 0, 23)) ch |= CH_ANY;
-        if (flag(o, "weather_home", weatherHome)) ch |= CH_WEATHER;
-        if (fnum(o, "weather_lat", weatherLat, -90, 90)) ch |= CH_WEATHER;
-        if (fnum(o, "weather_lon", weatherLon, -180, 180)) ch |= CH_WEATHER;
+        if (num(o, "weather_point", weatherPoint, 0, 1000000)) ch |= CH_WEATHER;
         if (num(o, "weather_interval", weatherInterval, 5, 180)) ch |= CH_WEATHER;
         if (ch) ch |= CH_ANY;
         return ch;

@@ -23,7 +23,6 @@ extern Settings cfg;
 extern AlertsData alerts;
 extern OutagesData outages;
 extern WeatherData weather;
-extern void weatherLocation(float& lat, float& lon);
 extern GFXcanvas16* canvas;
 extern float ambientLight, proximity;
 extern bool apMode, apdsOk;
@@ -72,6 +71,7 @@ public:
         });
         s.on("/api/alerts", HTTP_GET, handleAlerts);
         s.on("/api/outages", HTTP_GET, handleOutages);
+        s.on("/api/weather/points", HTTP_GET, handleWeatherPoints);
         s.on("/api/feed", HTTP_GET, handleFeed);
         s.on("/api/hromadas", HTTP_GET, handleHromadas);
         s.on("/api/map", HTTP_GET, handleMap);
@@ -180,10 +180,8 @@ private:
         w["valid"] = weather.valid;
         w["age"] = weather.valid ? (long)((millis() - weather.updatedAt) / 1000) : -1;
         w["http"] = weather.lastHttpCode;
-        float lat, lon;
-        weatherLocation(lat, lon);
-        w["lat"] = lat;
-        w["lon"] = lon;
+        w["point"] = cfg.weatherPoint;
+        w["name"] = weather.name;
         if (weather.valid) {
             w["temp"] = weather.temp;
             w["feels"] = weather.feels;
@@ -263,6 +261,22 @@ private:
         if (!guard()) return;
         JsonDocument d;
         outages.toJson(d.to<JsonObject>());
+        sendJson(d);
+    }
+
+    // Proxy for airmon's list of cached weather points, so the browser stays on the device.
+    static void handleWeatherPoints() {
+        if (!guard()) return;
+        int code = 0;
+        String body = fetchWeatherPoints(cfg.outagesKey.c_str(), code);
+        JsonDocument d;
+        if (body.isEmpty() || deserializeJson(d, body)) {
+            d.clear();
+            d["error"] = "airmon недоступний";
+            d["http"] = code;
+            sendJson(d, 502);
+            return;
+        }
         sendJson(d);
     }
 
