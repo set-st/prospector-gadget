@@ -1,6 +1,7 @@
 // Layout for the ESP32-2432S028 "CYD" (320x240 panel, no frame buffer, rotatable).
 // Kept separate from layout_s2.h on purpose: each board changes its own layout.
 #pragma once
+#include "layout_cyd_portrait.h"
 void drawHeader(const char* title) {
     int w = canvas->width();
     text(title, w - 24, 26, roboto_bold_20, C_BLUE, RIGHT);
@@ -21,6 +22,7 @@ void drawClockPage() {
 }
 
 void drawInfoPage() {
+    if (canvas->height() > canvas->width()) return drawInfoPortrait();
     text(timeString("%H:%M:%S"), 15, 44, roboto_bold_20, C_BLUE);
     text("Світло: " + (isnan(ambientLight) ? String("--") : String((int)ambientLight)),
          15, 80, roboto_25, C_WHITE);
@@ -34,6 +36,7 @@ void drawInfoPage() {
 }
 
 void drawAlertsPage() {
+    if (canvas->height() > canvas->width()) return drawAlertsPortrait();
     int w = canvas->width();
     if (!alerts.valid) {
         text("Завантаження...", w / 2, 120, roboto_25, C_GRAY, CENTER);
@@ -80,6 +83,7 @@ void drawAlertsPage() {
 }
 
 void drawOutagesPage() {
+    if (canvas->height() > canvas->width()) return drawOutagesPortrait();
     int w = canvas->width();
     if (!outages.valid) {
         text("Завантаження...", w / 2, 120, roboto_25, C_GRAY, CENTER);
@@ -195,6 +199,7 @@ void drawWeatherDetail(uint16_t bg) {
 }
 
 void drawWeatherPage() {
+    if (canvas->height() > canvas->width()) return drawWeatherPortrait(C_BLACK);
     int w = canvas->width();
     uint16_t bg = C_BLACK;                    // the panel cannot be read back
     if (!weather.valid) {
