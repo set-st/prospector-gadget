@@ -12,11 +12,9 @@
 #include <ArduinoOTA.h>
 #include <HTTPClient.h>
 #include <Adafruit_GFX.h>
-#ifdef BOARD_CYD
-#include <Adafruit_ILI9341.h>
-#include "xpt2046.h"
-#else
 #include <Adafruit_ST7789.h>
+#ifdef BOARD_CYD
+#include "xpt2046.h"
 #endif
 
 #include "config.h"
@@ -33,7 +31,7 @@
 
 // ==================== GLOBALS ====================
 #ifdef BOARD_CYD
-Adafruit_ILI9341 tft(&SPI, TFT_DC, TFT_CS, TFT_RST);
+Adafruit_ST7789 tft(&SPI, TFT_CS, TFT_DC, TFT_RST);
 SPIClass touchSpi(HSPI);
 Xpt2046 touch(touchSpi, XPT_CS, XPT_IRQ);
 #else
@@ -56,6 +54,7 @@ static const char* PAGE_TITLES[PAGE_COUNT] = {"Годинник", "Інфо", "�
 int currentPage = PAGE_CLOCK;
 unsigned long pageStarted = 0;
 bool redrawNow = true;
+bool frameClear = true;                 // this frame was asked for by redrawNow: clear the whole screen first
 bool forceAlerts = false;
 bool forceWeather = false;
 bool forceOutages = false;
@@ -148,9 +147,33 @@ String timeString(const char* fmt) {
     return buf;
 }
 
+#ifdef BOARD_CYD
+// The CYD draws straight to the panel, so the frame is drawn over the previous one instead of
+// clearing the whole screen (that clear was the flicker). Each text is rendered into one RAM box
+// that is pre-filled with the background, then pushed to the panel in a single write.
+uint16_t gClearColor = C_BLACK;      // background of the current frame (red during an alarm)
+uint32_t gPageKey = 0;                // state the current page last drew (0 = must draw); see pageNeedsDraw()
+constexpr int TEXT_BOX_MAX_W = 320, TEXT_BOX_MAX_H = 80;
+static uint16_t gTextBox[TEXT_BOX_MAX_W * TEXT_BOX_MAX_H];
+void text(const String& str, int x, int y, const AAFont& f, uint16_t color, Align a = LEFT) {
+    int tw = aaWidth(f, str.c_str());
+    int x0 = a == LEFT ? x : (a == CENTER ? x - tw / 2 : x - tw);
+    // the erase box, clipped to the screen and to the RAM box
+    int bx = max(0, x0 - 2), by = max(0, y - f.ascent - 1);
+    int bx2 = min((int)tft.width(), x0 - 2 + tw + 4), by2 = min((int)tft.height(), y - f.ascent - 1 + f.lineHeight + 2);
+    bx2 = min(bx2, bx + TEXT_BOX_MAX_W);
+    by2 = min(by2, by + TEXT_BOX_MAX_H);
+    int bw = bx2 - bx, bh = by2 - by;
+    if (bw <= 0 || bh <= 0) return;
+    for (int i = 0; i < bw * bh; i++) gTextBox[i] = gClearColor;
+    aaTextInto(gTextBox, bx, by, bw, bh, str.c_str(), x, y, f, color, a);
+    tft.drawRGBBitmap(bx, by, gTextBox, bw, bh);
+}
+#else
 void text(const String& str, int x, int y, const AAFont& f, uint16_t color, Align a = LEFT) {
     aaText(*canvas, str, x, y, f, color, a);
 }
+#endif
 
 // Pushes the frame buffer to the panel (no-op when drawing goes straight to the panel).
 void flushFrame() {
@@ -202,7 +225,9 @@ void setupDisplay() {
     // bring the bus up on 34/36 before the driver calls SPI.begin().
 #ifdef BOARD_CYD
     SPI.begin(TFT_SCK, TFT_MISO, TFT_MOSI, TFT_CS);
-    tft.begin(TFT_SPI_HZ);
+    tft.init(240, 320, SPI_MODE0);       // ST7789 240x320 (this CYD: no row offset, RGB order)
+    tft.setSPISpeed(TFT_SPI_HZ);
+    tft.invertDisplay(false);            // ST7789 init may leave INVON: colours came out inverted (black=white, green=purple)
 #else
     SPI.begin(TFT_SCK, -1, TFT_MOSI, -1);
     tft.init(240, 280, SPI_MODE3);       // also sets the 20 px row offset
@@ -240,16 +265,214 @@ void setupDisplay() {
 }
 
 #ifdef BOARD_CYD
+#include "touchcal.h"
+#ifndef TOUCH_OFFSET_X
+#define TOUCH_OFFSET_X 0
+#endif
+// ---- touch calibration (admin page "Калибровка тача"; see touchcal.h) ----
+// The user taps five targets in turn; the raw readings are fitted to the target pixels.
+constexpr int CAL_TARGET_X[TOUCHCAL_POINTS] = {24, 296, 296, 24, 160};   // default orientation, px
+constexpr int CAL_TARGET_Y[TOUCHCAL_POINTS] = {24, 24, 216, 216, 120};
+constexpr int CAL_IDLE = -1, CAL_RESULT = -2;   // calStep values besides 0..4 (waiting for that target)
+int calStep = CAL_IDLE;
+int calRawX[TOUCHCAL_POINTS], calRawY[TOUCHCAL_POINTS];
+double calPending[6] = {0, 0, 0, 0, 0, 0};
+bool calPendingOk = false;
+double calRms = 0;
+
+bool touchCalActive() { return calStep != CAL_IDLE; }
+
+void touchCalStart() {
+    calStep = 0;
+    calPendingOk = false;
+    redrawNow = true;
+    logln("[TouchCal] started");
+}
+
+void touchCalCancel() {
+    calStep = CAL_IDLE;
+    redrawNow = true;
+    logln("[TouchCal] cancelled");
+}
+
+// Stores one raw tap; after the fifth one the fit is computed and waits for "apply".
+void touchCalAddRaw(int x, int y) {
+    calRawX[calStep] = x;
+    calRawY[calStep] = y;
+    calStep++;
+    if (calStep == TOUCHCAL_POINTS) {
+        calPendingOk = touchCalFit(calRawX, calRawY, CAL_TARGET_X, CAL_TARGET_Y, calPending, &calRms);
+        calStep = CAL_RESULT;
+        logf("[TouchCal] fit rms %.2f px, %s\n", calRms, calPendingOk ? "ok" : "rejected");
+    }
+    redrawNow = true;
+}
+
+bool touchCalApplyPending() {
+    if (!calPendingOk) return false;
+    for (int i = 0; i < 6; i++) cfg.touchCal[i] = calPending[i];
+    cfg.touchCalValid = true;
+    cfg.save();
+    calStep = CAL_IDLE;
+    redrawNow = true;
+    logln("[TouchCal] applied and saved");
+    return true;
+}
+
+void touchCalClear() {
+    cfg.touchCalValid = false;
+    cfg.save();
+    calStep = CAL_IDLE;
+    redrawNow = true;
+    logln("[TouchCal] calibration cleared");
+}
+
+// Status for the admin page
+void touchCalFillStatus(JsonDocument& d) {
+    d["step"] = calStep >= 0 ? calStep : (calStep == CAL_RESULT ? TOUCHCAL_POINTS : 0);
+    d["total"] = TOUCHCAL_POINTS;
+    d["state"] = calStep == CAL_IDLE ? "idle" : calStep == CAL_RESULT ? "result" : "waiting";
+    d["saved"] = cfg.touchCalValid;
+    if (calStep == CAL_RESULT) {
+        d["ok"] = calPendingOk;
+        d["rms"] = calRms;
+        JsonArray c = d["coef"].to<JsonArray>();
+        for (double v : calPending) c.add(v);
+    }
+}
+
+// Default-orientation point -> point on the turned picture (the turn applied to taps in tapFromRaw)
+void turnToDisplay(int& x, int& y, int w, int h, int quarter) {
+    for (int q = quarter; q > 0; q--) {
+        int nx = h - 1 - y;
+        y = x;
+        x = nx;
+        int t = w; w = h; h = t;
+    }
+}
+
+// Target page: the target is drawn where it appears on the turned picture
+void drawTouchCalPage() {
+    int w = canvas->width(), h = canvas->height();
+    if (calStep == CAL_RESULT) {
+        text("Калибровку выполнено", w / 2, 100, roboto_25, C_WHITE, CENTER);
+        text(calPendingOk ? "Примените в админке" : "Точки не сошлись, повторите", w / 2, 140, roboto_14,
+             calPendingOk ? C_GREEN : C_RED, CENTER);
+        return;
+    }
+    int X = CAL_TARGET_X[calStep], Y = CAL_TARGET_Y[calStep];
+    turnToDisplay(X, Y, SCREEN_W, SCREEN_H, quarterTurns());
+    canvas->drawCircle(X, Y, 12, C_WHITE);
+    canvas->drawFastHLine(X - 16, Y, 33, C_WHITE);
+    canvas->drawFastVLine(X, Y - 16, 33, C_WHITE);
+    text("Точка " + String(calStep + 1) + " из " + String(TOUCHCAL_POINTS), w / 2, 60, roboto_25, C_WHITE, CENTER);
+    text("Нажмите в центр мишени", w / 2, 96, roboto_14, C_GRAY, CENTER);
+}
+#endif
+
+#ifdef BOARD_CYD
 #include "layout_cyd.h"
 #else
 #include "layout_s2.h"
 #endif
 
+// "Назад" on the zoomed map: a button in the bottom-right corner that leaves the zoom.
+constexpr int MAP_BACK_W = 96, MAP_BACK_H = 30;   // size, px
+// margin from the screen edges: the S2 glass is rounded at the corners, so it needs more room
+#ifdef BOARD_CYD
+constexpr int MAP_BACK_M = 6;
+#else
+constexpr int MAP_BACK_M = 16;
+#endif
+
+bool mapBackVisible() { return currentPage == PAGE_ALERTS && mapZoomed && alerts.valid; }
+
+bool inMapBackButton(int x, int y) {
+    int w = canvas->width(), h = canvas->height();
+    return x >= w - MAP_BACK_W - MAP_BACK_M && y >= h - MAP_BACK_H - MAP_BACK_M;
+}
+
+void mapZoomOut() {
+    mapZoomed = false;
+    mapSel = -1;
+    detailAt = millis();
+    pageStarted = millis();
+    redrawNow = true;
+    logln("[Map] назад");
+}
+
+void drawMapBackButton() {
+    int w = canvas->width(), h = canvas->height();
+    int x0 = w - MAP_BACK_W - MAP_BACK_M, y0 = h - MAP_BACK_H - MAP_BACK_M;
+    canvas->fillRoundRect(x0, y0, MAP_BACK_W, MAP_BACK_H, 8, 0x4208);
+    canvas->drawRoundRect(x0, y0, MAP_BACK_W, MAP_BACK_H, 8, C_WHITE);
+#ifdef BOARD_CYD
+    // the CYD text box takes the background colour: match the button's fill
+    uint16_t saved = gClearColor;
+    gClearColor = 0x4208;
+#endif
+    // y is the baseline: put the middle of the line box (ascent..descent) on the button centre
+    int baseY = y0 + MAP_BACK_H / 2 + roboto_14.ascent - roboto_14.lineHeight / 2;
+    text("< Назад", x0 + MAP_BACK_W / 2, baseY, roboto_14, C_WHITE, CENTER);
+#ifdef BOARD_CYD
+    gClearColor = saved;
+#endif
+}
+
+// Outlines of the saved tap zones, shown for TAP_ZONES_SHOW_MS when the admin asks for them.
+uint32_t tapZonesShowUntil = 0;
+
+void showTapZones(uint32_t ms) {
+    tapZonesShowUntil = millis() + ms;
+    redrawNow = true;
+}
+
+const char* tapActionLabel(uint8_t action) {
+    static const char* const LABELS[TAP_ACTION_COUNT] = {"", "<", ">", "Екран", "Деталі", "Авто", "Яскр+", "Яскр-"};
+    return action < TAP_ACTION_COUNT ? LABELS[action] : "";
+}
+
+void drawTapZonesOverlay() {
+    int w = canvas->width(), h = canvas->height();
+    for (int i = 0; i < cfg.tapZoneCount; i++) {
+        const TapZone& zone = cfg.tapZones[i];
+        int x0, y0, x1, y1;
+        tapZoneBounds(zone, w, h, x0, y0, x1, y1);
+        canvas->drawRect(x0, y0, x1 - x0, y1 - y0, C_YELLOW);
+        if (zone.action != TAP_NONE)
+            text(tapActionLabel(zone.action), (x0 + x1) / 2, (y0 + y1) / 2, roboto_14, C_YELLOW, CENTER);
+    }
+}
+
 void render() {
+#if DISPLAY_EDGE_TEST
+    drawEdgeTest();
+    flushFrame();
+    return;
+#endif
     // Red background while there is an alarm at home (like the ESPHome version),
     // except on the map page where red would hide the map.
     bool red = cfg.alarmBg && alarmActive() && currentPage != PAGE_ALERTS && currentPage != PAGE_OUTAGES;
+#ifdef BOARD_CYD
+    // full clear only when the page or the background changes; otherwise draw over the last frame
+    static int lastPage = -1;
+    static bool lastRed = false;
+    gClearColor = red ? C_RED : C_BLACK;
+    if (frameClear || currentPage != lastPage || red != lastRed) {
+        canvas->fillScreen(gClearColor);
+        gPageKey = 0;                       // the screen is blank: the map must be drawn again
+    }
+    lastPage = currentPage;
+    lastRed = red;
+#else
     canvas->fillScreen(red ? C_RED : C_BLACK);
+#endif
+#ifdef BOARD_CYD
+    if (touchCalActive()) {
+        drawTouchCalPage();
+        return;
+    }
+#endif
     switch (currentPage) {
         case PAGE_CLOCK:   drawClockPage(); break;
         case PAGE_INFO:    drawInfoPage(); break;
@@ -259,6 +482,8 @@ void render() {
     }
     if (!(currentPage == PAGE_ALERTS && mapZoomed && alerts.valid))   // zoomed map: full screen
         drawHeader(PAGE_TITLES[currentPage]);
+    if (mapBackVisible()) drawMapBackButton();
+    if (millis() < tapZonesShowUntil) drawTapZonesOverlay();
     flushFrame();
 }
 
@@ -371,6 +596,7 @@ void setupSensors() {
 #ifdef BOARD_CYD
     touchSpi.begin(XPT_CLK, XPT_MISO, XPT_MOSI, -1);   // CS is driven by the driver
     touch.begin();
+    analogSetAttenuation(ADC_0db);   // more sensitivity on the LDR divider (as in the CYD reference repo)
     pinMode(LDR_PIN, INPUT);
     logln("[Touch] XPT2046 ok, LDR on GPIO34");
     return;                                   // no APDS9960 / CST816 on this board
@@ -452,10 +678,8 @@ void readProximity() {
 
 // A tap at screen point (x, y): edges flip pages, the middle is for the page itself.
 // Also called by the web admin (click on the screen mirror).
-void tapAt(int x, int y) {
-    if (!cfg.power) return setPower(true);   // tap wakes the screen
-    if (x < TOUCH_EDGE) return nextPage(-1);
-    if (x >= canvas->width() - TOUCH_EDGE) return nextPage(1);
+// The page's own tap: weather detail on the forecast, zoom and hromada card on the map.
+void tapPageDetail(int x, int y) {
     if (currentPage == PAGE_ALERTS && alerts.valid) {
         // whole country: tap zooms to the home area. Zoomed: tap a hromada for its card,
         // tap it again to close the card, tap outside Ukraine to zoom out.
@@ -478,20 +702,72 @@ void tapAt(int x, int y) {
     redrawNow = true;
 }
 
-// Maps a raw touch point to screen pixels (calibration in config.h) and applies the picture turn.
+// Runs the action of a tap zone; the caller's redrawNow makes the screen follow.
+void tapZoneDo(uint8_t action, int x, int y) {
+    switch (action) {
+        case TAP_PREV_PAGE:   return nextPage(-1);
+        case TAP_NEXT_PAGE:   return nextPage(1);
+        case TAP_POWER:       return setPower(!cfg.power);
+        case TAP_DETAIL:      return tapPageDetail(x, y);
+        case TAP_AUTO_ROTATE: cfg.autoRotate = !cfg.autoRotate; break;
+        case TAP_BRIGHT_UP:
+            cfg.autoBright = false;
+            cfg.brightness = min(255, cfg.brightness + TAP_BRIGHT_STEP);
+            updateBacklight();
+            cfg.save();
+            break;
+        case TAP_BRIGHT_DOWN:
+            cfg.autoBright = false;
+            cfg.brightness = max(1, cfg.brightness - TAP_BRIGHT_STEP);
+            updateBacklight();
+            cfg.save();
+            break;
+        default: return;   // TAP_NONE: swallowed
+    }
+    redrawNow = true;
+}
+
+void tapAt(int x, int y) {
+    if (!cfg.power) return setPower(true);   // tap wakes the screen
+    if (mapBackVisible() && inMapBackButton(x, y)) return mapZoomOut();   // the button outranks zones and edges
+    int zone = tapZoneFind(cfg.tapZones, cfg.tapZoneCount, x, y, canvas->width(), canvas->height());
+    if (zone >= 0) return tapZoneDo(cfg.tapZones[zone].action, x, y);
+    // no zone here: the screen edges turn pages, the rest is the page's own tap
+    if (x < TOUCH_EDGE) return nextPage(-1);
+    if (x >= canvas->width() - TOUCH_EDGE) return nextPage(1);
+    tapPageDetail(x, y);
+}
+
+// Maps a raw touch point to screen pixels and applies the picture turn.
 void tapFromRaw(uint16_t x, uint16_t y, const char* source) {
     int w = SCREEN_W, h = SCREEN_H;   // the panel's default orientation, where calibration applies
 #ifdef BOARD_CYD
-    long sxRaw = TOUCH_SWAP_XY ? y : x, syRaw = TOUCH_SWAP_XY ? x : y;
-    int sx = (int)((sxRaw - TOUCH_RAW_MIN) * (w - 1) / (TOUCH_RAW_MAX - TOUCH_RAW_MIN));
-    int sy = (int)((syRaw - TOUCH_RAW_MIN) * (h - 1) / (TOUCH_RAW_MAX - TOUCH_RAW_MIN));
+    if (touchCalActive()) {
+        if (calStep >= 0) touchCalAddRaw(x, y);
+        return;
+    }
+    int sx, sy;
+    if (cfg.touchCalValid) {
+        touchCalApply(cfg.touchCal, x, y, sx, sy);
+    } else {
+        // no calibration saved yet: the defaults from config.h
+        long sxRaw = TOUCH_SWAP_XY ? y : x, syRaw = TOUCH_SWAP_XY ? x : y;
+        sx = (int)((sxRaw - TOUCH_RAW_MIN) * (w - 1) / (TOUCH_RAW_MAX - TOUCH_RAW_MIN));
+        sy = (int)((syRaw - TOUCH_RAW_MIN) * (h - 1) / (TOUCH_RAW_MAX - TOUCH_RAW_MIN));
+        if (TOUCH_INVERT_X) sx = w - 1 - sx;
+        if (TOUCH_INVERT_Y) sy = h - 1 - sy;
+        sx += TOUCH_OFFSET_X;             // the fine tune until a calibration is saved
+    }
     sx = constrain(sx, 0, w - 1);
     sy = constrain(sy, 0, h - 1);
 #else
+    // CST816 raw point -> screen; the inversions from config.h apply here too
     int sx = TOUCH_SWAP_XY ? y : x, sy = TOUCH_SWAP_XY ? x : y;
-#endif
     if (TOUCH_INVERT_X) sx = w - 1 - sx;
     if (TOUCH_INVERT_Y) sy = h - 1 - sy;
+    sx = constrain(sx, 0, w - 1);
+    sy = constrain(sy, 0, h - 1);
+#endif
     // turn the point clockwise as the picture is turned: (x, y) -> (h - 1 - y, x), size h x w
     for (int q = quarterTurns(); q > 0; q--) {
         int nx = h - 1 - sy;
@@ -632,6 +908,20 @@ void applySettings(uint32_t ch) {
 }
 
 // ==================== SETUP / LOOP ====================
+// Render timing, logged as an average every 10 frames (diagnostics for the CYD draw path)
+static void perfRecord(uint32_t us) {
+    static uint32_t sum = 0, maxUs = 0;
+    static int frames = 0;
+    sum += us;
+    if (us > maxUs) maxUs = us;
+    if (++frames == 10) {
+        logf("[Perf] render avg %lu us, max %lu us, page %d\n", (unsigned long)(sum / 10), (unsigned long)maxUs, currentPage);
+        sum = 0;
+        maxUs = 0;
+        frames = 0;
+    }
+}
+
 void setup() {
 #if CONFIG_IDF_TARGET_ESP32S2
     Serial.enableReboot(false);   // don't jump to the bootloader when a PC app opens the port at 1200 baud
@@ -729,10 +1019,17 @@ void loop() {
         else pageStarted = now;
     }
 
+    if (tapZonesShowUntil && now >= tapZonesShowUntil) {   // hide the outlines: redraw without them
+        tapZonesShowUntil = 0;
+        redrawNow = true;
+    }
     if (redrawNow || now - lastFrame >= 1000) {
+        frameClear = redrawNow;             // read before the flag is cleared: render() needs it
         redrawNow = false;
         lastFrame = now;
+        uint32_t renderStart = micros();
         STEP(17); render();
+        perfRecord(micros() - renderStart);
     }
     delay(5);
 }

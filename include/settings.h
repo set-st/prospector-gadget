@@ -6,6 +6,7 @@
 #include <Preferences.h>
 #include "config.h"
 #include "secrets.h"
+#include "tapzones.h"
 
 #define NUM_PAGES 5   // clock, info, alerts, weather, outages (order = bit order in "pages")
 
@@ -46,6 +47,12 @@ struct Settings {
     // display
     bool power = true;
     int rotation = 0;                // picture turn, clockwise: 0/90/180/270 (S2: 0/180 only)
+    // CYD touch calibration (touchcal.h): raw -> default-orientation pixels, valid only when touchCalValid
+    bool touchCalValid = false;
+    double touchCal[6] = {0, 0, 0, 0, 0, 0};
+    // tap zones (tapzones.h); none: only the built-in screen edges work
+    TapZone tapZones[TAP_ZONE_MAX];
+    int tapZoneCount = 0;
     int brightness = 200;            // manual level 1..255
     bool autoBright = true;
     int brightMin = 35, brightMax = 95;   // % for auto brightness: dark .. bright room
@@ -114,6 +121,21 @@ struct Settings {
         o["home_hromada"] = homeHromada;
         o["home_color"] = homeColor;
         o["map_zoom"] = mapZoom;
+        if (touchCalValid) {
+            JsonArray tc = o["touch_cal"].to<JsonArray>();
+            for (double v : touchCal) tc.add(v);
+        } else {
+            o["touch_cal"] = nullptr;
+        }
+        JsonArray zones = o["tap_zones"].to<JsonArray>();
+        for (int i = 0; i < tapZoneCount; i++) {
+            JsonArray z = zones.add<JsonArray>();
+            z.add(tapZones[i].x);
+            z.add(tapZones[i].y);
+            z.add(tapZones[i].w);
+            z.add(tapZones[i].h);
+            z.add(tapZones[i].action);
+        }
         o["outages_url"] = outagesUrl;
         o["outages_key_set"] = outagesKey.length() > 0;
         if (secrets) o["outages_key"] = outagesKey;
@@ -186,6 +208,19 @@ struct Settings {
         if (str(o, "home_oblast", homeOblast)) ch |= CH_HOME;
         if (str(o, "home_hromada", homeHromada)) ch |= CH_HOME;
         if (flag(o, "map_zoom", mapZoom)) ch |= CH_ANY;
+        if (o["touch_cal"].is<JsonArrayConst>() && o["touch_cal"].as<JsonArrayConst>().size() == 6) {
+            JsonArrayConst tc = o["touch_cal"];
+            for (int i = 0; i < 6; i++) touchCal[i] = tc[i] | 0.0;
+            touchCalValid = true;
+            ch |= CH_ANY;
+        } else if (o["touch_cal"].isNull()) {
+            touchCalValid = false;
+            ch |= CH_ANY;
+        }
+        if (o["tap_zones"].is<JsonArrayConst>()) {
+            setTapZones(o["tap_zones"].as<JsonArrayConst>());
+            ch |= CH_ANY;
+        }
         if (o["home_color"].is<const char*>() && strlen(o["home_color"].as<const char*>()) == 7 &&
             o["home_color"].as<const char*>()[0] == '#' && str(o, "home_color", homeColor)) ch |= CH_ANY;
         if (str(o, "outages_url", outagesUrl)) ch |= CH_OUTAGES;
@@ -217,6 +252,20 @@ struct Settings {
         if (num(o, "weather_interval", weatherInterval, 5, 180)) ch |= CH_WEATHER;
         if (ch) ch |= CH_ANY;
         return ch;
+    }
+
+    // Replaces the zone list from JSON [[x, y, w, h, action], ...]; bad entries are skipped.
+    void setTapZones(JsonArrayConst list) {
+        tapZoneCount = 0;
+        for (JsonArrayConst e : list) {
+            if (tapZoneCount >= TAP_ZONE_MAX || e.size() < 5) continue;
+            TapZone z = tapZoneClamp({(uint16_t)constrain(e[0] | 0, 0, TAP_PERMILLE),
+                                      (uint16_t)constrain(e[1] | 0, 0, TAP_PERMILLE),
+                                      (uint16_t)constrain(e[2] | 0, 0, TAP_PERMILLE),
+                                      (uint16_t)constrain(e[3] | 0, 0, TAP_PERMILLE),
+                                      (uint8_t)constrain(e[4] | 0, 0, TAP_ACTION_COUNT - 1)});
+            tapZones[tapZoneCount++] = z;
+        }
     }
 
     void load() {

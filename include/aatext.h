@@ -48,29 +48,28 @@ inline uint16_t blend565(uint16_t fg, uint16_t bg, uint8_t a /*0..15*/) {
     return (r << 11) | (g << 5) | b;
 }
 
-// Draws text with its baseline at y. Returns the x after the last glyph.
-inline int aaText(GFXcanvas16& c, const char* s, int x, int y, const AAFont& f,
-                  uint16_t color, Align align = LEFT) {
+// Blends the glyphs of s (baseline at y) into buf, which holds the screen rectangle (bx, by, bw, bh).
+// Pixels outside that rectangle are clipped. Returns the x after the last glyph.
+inline int aaTextInto(uint16_t* buf, int bx, int by, int bw, int bh, const char* s, int x, int y,
+                      const AAFont& f, uint16_t color, Align align) {
     if (align != LEFT) {
         int w = aaWidth(f, s);
         x -= (align == CENTER) ? w / 2 : w;
     }
-    uint16_t* buf = c.getBuffer();
-    int cw = c.width(), ch = c.height();
     while (uint32_t cp = utf8Next(s)) {
         const AAGlyph* g = aaGlyph(f, cp);
         if (!g) { x += f.lineHeight / 3; continue; }
         const uint8_t* bits = f.bits + g->off;
         for (int j = 0; j < g->h; j++) {
-            int py = y + g->yo + j;
-            if (py < 0 || py >= ch) continue;
+            int py = y + g->yo + j - by;
+            if (py < 0 || py >= bh) continue;
             for (int i = 0; i < g->w; i++) {
-                int px = x + g->xo + i;
-                if (px < 0 || px >= cw) continue;
+                int px = x + g->xo + i - bx;
+                if (px < 0 || px >= bw) continue;
                 int idx = j * g->w + i;
                 uint8_t a = (idx & 1) ? (bits[idx >> 1] & 0x0F) : (bits[idx >> 1] >> 4);
                 if (!a) continue;
-                uint16_t& d = buf[py * cw + px];
+                uint16_t& d = buf[py * bw + px];
                 d = blend565(color, d, a);
             }
         }
@@ -79,12 +78,21 @@ inline int aaText(GFXcanvas16& c, const char* s, int x, int y, const AAFont& f,
     return x;
 }
 
+// Draws text with its baseline at y on a frame buffer canvas. Returns the x after the last glyph.
+inline int aaText(GFXcanvas16& c, const char* s, int x, int y, const AAFont& f,
+                  uint16_t color, Align align = LEFT) {
+    return aaTextInto(c.getBuffer(), 0, 0, c.width(), c.height(), s, x, y, f, color, align);
+}
+
 inline int aaText(GFXcanvas16& c, const String& s, int x, int y, const AAFont& f,
                   uint16_t color, Align align = LEFT) {
     return aaText(c, s.c_str(), x, y, f, color, align);
 }
 
-// Direct drawing (no buffer to blend into): glyph pixels with coverage >= 8/15 are drawn solid.
+// Background the direct path blends against: text() erases its box with this colour first.
+static uint16_t aaBackground = 0x0000;
+
+// Direct drawing (no buffer to read back): each glyph pixel is blended with aaBackground by its coverage.
 inline int aaText(Adafruit_GFX& c, const char* s, int x, int y, const AAFont& f,
                   uint16_t color, Align align = LEFT) {
     if (align != LEFT) {
@@ -99,7 +107,7 @@ inline int aaText(Adafruit_GFX& c, const char* s, int x, int y, const AAFont& f,
             for (int i = 0; i < g->w; i++) {
                 int idx = j * g->w + i;
                 uint8_t a = (idx & 1) ? (bits[idx >> 1] & 0x0F) : (bits[idx >> 1] >> 4);
-                if (a >= 8) c.drawPixel(x + g->xo + i, y + g->yo + j, color);
+                if (a) c.drawPixel(x + g->xo + i, y + g->yo + j, blend565(color, aaBackground, a));
             }
         }
         x += g->adv;

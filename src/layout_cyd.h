@@ -1,10 +1,12 @@
 // Layout for the ESP32-2432S028 "CYD" (320x240 panel, no frame buffer, rotatable).
-// Kept separate from layout_s2.h on purpose: each board changes its own layout.
+// Coordinates come from the canvas size, not from the S2 design (280x240).
+// Portrait (240x320) is handled in layout_cyd_portrait.h.
 #pragma once
 #include "layout_cyd_portrait.h"
+
 void drawHeader(const char* title) {
     int w = canvas->width();
-    text(title, w - 24, 26, roboto_bold_20, C_BLUE, RIGHT);
+    text(title, w - 16, 26, roboto_bold_20, C_BLUE, RIGHT);
 
     // status dots, top left: Wi-Fi, alerts feed, outages feed
     uint16_t dots[] = {
@@ -23,20 +25,25 @@ void drawClockPage() {
 
 void drawInfoPage() {
     if (canvas->height() > canvas->width()) return drawInfoPortrait();
-    text(timeString("%H:%M:%S"), 15, 44, roboto_bold_20, C_BLUE);
-    text("Світло: " + (isnan(ambientLight) ? String("--") : String((int)ambientLight)),
-         15, 80, roboto_25, C_WHITE);
-    text("Близькість: " + (isnan(proximity) ? String("--") : String((int)proximity)),
-         15, 112, roboto_25, C_WHITE);
-    text("Wi-Fi: " + String(WiFi.RSSI()) + " dBm", 15, 144, roboto_25, C_WHITE);
+    const int left = 16, step = 36;
+    text(timeString("%H:%M:%S"), left, 46, roboto_bold_20, C_BLUE);
+    int y = 84;
+    text("Світло: " + (isnan(ambientLight) ? String("--") : String((int)ambientLight)), left, y, roboto_25, C_WHITE);
+    y += step;
+    text("Близькість: " + (isnan(proximity) ? String("--") : String((int)proximity)), left, y, roboto_25, C_WHITE);
+    y += step;
+    text("Wi-Fi: " + String(WiFi.RSSI()) + " dBm", left, y, roboto_25, C_WHITE);
+    y += step;
     String ip = apMode ? "AP " + WiFi.softAPIP().toString() : WiFi.localIP().toString();
-    text("IP: " + ip, 15, 176, roboto_25, C_WHITE);
+    text("IP: " + ip, left, y, roboto_25, C_WHITE);
+    y += step;
     String age = alerts.valid ? String((millis() - alerts.updatedAt) / 1000) + " с тому" : String("ще немає");
-    text("Тривоги оновлено: " + age, 15, 204, roboto_14, C_GRAY);
+    text("Тривоги оновлено: " + age, left, y, roboto_14, C_GRAY);
 }
 
 void drawAlertsPage() {
     if (canvas->height() > canvas->width()) return drawAlertsPortrait();
+    if (!mapNeedsDraw()) return;          // the picture on the glass is still right
     int w = canvas->width();
     if (!alerts.valid) {
         text("Завантаження...", w / 2, 120, roboto_25, C_GRAY, CENTER);
@@ -49,10 +56,12 @@ void drawAlertsPage() {
     else alerts.drawMap(*canvas, MAP_X0, MAP_Y0, mapSel, cfg.homeColor565(), blink);
     if (mapSel < 0) {
         if (mapZoomed) return;
-        alerts.drawLegend(*canvas, w / 2, 226);   // short + centred: bottom corners are rounded
+        // the card lives below the map: clear it, the map does not cover those rows
+        canvas->fillRect(0, MAP_Y0 + MAP_UA_H, w, canvas->height() - (MAP_Y0 + MAP_UA_H), gClearColor);
+        alerts.drawLegend(*canvas, w / 2, 226);
         return;
     }
-    // card for the tapped hromada
+    // card for the tapped hromada, centred under the map
     static const char* LV[] = {"Спокій", "Загроза", "Тривога"};
     static const uint16_t LC[] = {C_GREEN, C_YELLOW, C_RED};
     uint8_t lv = alerts.level[mapSel];
@@ -128,15 +137,13 @@ void drawOutagesPage() {
         int x = left + (k * width) / 4;
         String label;
         if (k == 4) label = "24:00";
-        else {
-            int idx = min(k * step, n - 1);
-            label = outages.label[idx];
-        }
+        else label = outages.label[min(k * step, n - 1)];
         Align align = k == 0 ? LEFT : (k == 4 ? RIGHT : CENTER);
-        // aaText takes the baseline: glyphs rise ~12 px above it, so keep them clear of the strip.
         text(label, x, top + height + 22, roboto_14, C_GRAY, align);
     }
 
+    // the marker sits above the bars and moves: erase its strip first, or old triangles stay on screen
+    canvas->fillRect(left, top - 12, width, 10, gClearColor);
     if (timeValid()) {
         time_t now = time(nullptr);
         struct tm t;
@@ -178,13 +185,14 @@ void drawOutagesPage() {
     text(upd, 14, 220, roboto_14, updColor);
 }
 
-// Detailed forecast: next 12 hours (every 2 h) + today summary, sun times, wind and humidity
+// Detailed forecast: every second hour across the width (six columns) + today summary
 void drawWeatherDetail(uint16_t bg) {
     int w = canvas->width();
     text("Наступні 12 годин", 30, 52, roboto_14, C_GRAY);
-    for (int i = 0; i < WeatherData::HOURS; i++) {
+    const int cols = 6, span = w - 60, colStep = span / (cols - 1);
+    for (int i = 0; i < cols; i++) {
         const auto& h = weather.hours[i];
-        int cx = 46 + i * 38;
+        int cx = 30 + i * colStep;
         text(h.hour >= 0 ? String(h.hour) : String("--"), cx, 74, roboto_14, C_WHITE, CENTER);
         drawWeatherIcon(*canvas, cx, 96, 13, h.code, h.day, bg);
         text(fmtDeg(h.temp), cx, 130, roboto_14, C_WHITE, CENTER);
@@ -200,7 +208,9 @@ void drawWeatherDetail(uint16_t bg) {
 
 void drawWeatherPage() {
     if (canvas->height() > canvas->width()) return drawWeatherPortrait(C_BLACK);
+    if (!weatherNeedsDraw()) return;
     int w = canvas->width();
+    canvas->fillRect(0, WX_TOP, w, canvas->height() - WX_TOP, gClearColor);   // icons do not erase: clear first
     uint16_t bg = C_BLACK;                    // the panel cannot be read back
     if (!weather.valid) {
         text("Завантаження...", w / 2, 120, roboto_25, C_GRAY, CENTER);
@@ -209,19 +219,19 @@ void drawWeatherPage() {
         return;
     }
     if (wxDetail) return drawWeatherDetail(bg);
-    // now: icon, big temperature, condition, details
-    drawWeatherIcon(*canvas, 74, 88, 36, weather.code, weather.day, bg);
-    text(fmtDeg(weather.temp), 238, 112, roboto_60, C_WHITE, RIGHT);
+    // now: icon on the left, big temperature on the right
+    drawWeatherIcon(*canvas, 80, 88, 36, weather.code, weather.day, bg);
+    text(fmtDeg(weather.temp), w - 16, 112, roboto_60, C_WHITE, RIGHT);
     text(wmoText(weather.code), 30, 152, roboto_25, C_WHITE);
     String det = "Відчувається " + fmtDeg(weather.feels) + " · " + String(weather.humidity) + "% · " +
                  String(weather.wind, 1) + " м/с";
     text(det, 30, 174, roboto_14, C_GRAY);
     canvas->drawFastHLine(30, 186, w - 60, C_DGRAY);
-    // next three days
+    // next three days, centred in three equal columns
     static const char* DOW[] = {"Нд", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"};
     time_t now = time(nullptr);
     for (int i = 1; i < WeatherData::DAYS; i++) {
-        int cx = 58 + (i - 1) * 82;
+        int cx = i * w / 4;
         time_t t = now + i * 86400L;
         struct tm tm;
         localtime_r(&t, &tm);
@@ -229,4 +239,20 @@ void drawWeatherPage() {
         text(timeValid() ? DOW[tm.tm_wday] : "--", cx + 4, 204, roboto_14, C_WHITE);
         text(fmtDeg(weather.days[i].tmax) + " " + fmtDeg(weather.days[i].tmin), cx + 4, 222, roboto_14, C_GRAY);
     }
+}
+
+// Diagnostics: a frame on the outermost pixels, corner marks and the panel size.
+// If the bezel hides part of the panel, the frame or marks will be cut off in a photo.
+void drawEdgeTest() {
+    int w = canvas->width(), h = canvas->height();
+    canvas->fillScreen(C_BLACK);
+    canvas->drawRect(0, 0, w, h, C_RED);
+    canvas->drawRect(1, 1, w - 2, h - 2, C_RED);
+    const int mark = 12;
+    canvas->fillRect(0, 0, mark, mark, C_GREEN);
+    canvas->fillRect(w - mark, 0, mark, mark, C_GREEN);
+    canvas->fillRect(0, h - mark, mark, mark, C_GREEN);
+    canvas->fillRect(w - mark, h - mark, mark, mark, C_GREEN);
+    text("W " + String(w), w / 2, h / 2 - 10, roboto_25, C_WHITE, CENTER);
+    text("H " + String(h), w / 2, h / 2 + 30, roboto_25, C_WHITE, CENTER);
 }

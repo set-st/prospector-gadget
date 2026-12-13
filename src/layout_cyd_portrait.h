@@ -2,6 +2,34 @@
 // Included by layout_cyd.h; each page function there hands over to this file in portrait.
 #pragma once
 
+// A page is redrawn only when its state changes (the picture stays on the glass otherwise), so the
+// content does not stack up. Returns true when the page must be drawn again; remembers the state.
+static bool pageNeedsDraw(uint32_t key) {
+    if (key == gPageKey) return false;
+    gPageKey = key;
+    return true;
+}
+
+// The map only changes when the alert data, the tapped hromada, the zoom, the minute (card duration)
+// or the home blink changes.
+static bool mapNeedsDraw() {
+    bool blinkMatters = alerts.home >= 0 && alerts.level[alerts.home] != 0;
+    bool blinkOn = blinkMatters && ((millis() / 1000) & 1);
+    uint32_t key = (uint32_t)alerts.updatedAt * 2654435761u;
+    key ^= (uint32_t)(mapSel + 1) << 8;
+    key ^= (uint32_t)(time(nullptr) / 60) << 16;
+    key ^= (mapZoomed ? 0x1u : 0u) | (blinkOn ? 0x2u : 0u);
+    return pageNeedsDraw(key);
+}
+
+// The forecast changes with the weather fetch, the detail switch and the minute (times, days).
+static bool weatherNeedsDraw() {
+    uint32_t key = (uint32_t)weather.updatedAt * 2654435761u;
+    key ^= (uint32_t)(time(nullptr) / 60) << 16;
+    key ^= (wxDetail ? 0x1u : 0u) | (weather.valid ? 0x2u : 0u);
+    return pageNeedsDraw(key);
+}
+
 void drawInfoPortrait() {
     text(timeString("%H:%M:%S"), 16, 48, roboto_bold_20, C_BLUE);
     const int step = 46;
@@ -63,6 +91,8 @@ void drawOutagesPortrait() {
         Align align = k == 0 ? LEFT : (k == 4 ? RIGHT : CENTER);
         text(label, x, top + height + 22, roboto_14, C_GRAY, align);
     }
+    // the marker sits above the bars and moves: erase its strip first
+    canvas->fillRect(left, top - 12, width, 10, gClearColor);
     if (timeValid()) {
         time_t now = time(nullptr);
         struct tm t;
@@ -99,6 +129,7 @@ void drawOutagesPortrait() {
 
 void drawAlertsPortrait() {
     int w = canvas->width(), h = canvas->height();
+    if (!mapNeedsDraw()) return;          // the picture on the glass is still right
     if (!alerts.valid) {
         text("Завантаження...", w / 2, h / 2, roboto_25, C_GRAY, CENTER);
         if (alerts.lastHttpCode != 0)
@@ -110,6 +141,8 @@ void drawAlertsPortrait() {
     else alerts.drawMap(*canvas, MAP_X0, MAP_Y0, mapSel, cfg.homeColor565(), blink);
     if (mapSel < 0) {
         if (mapZoomed) return;
+        // the card lives below the map: clear it, the map does not cover those rows
+        canvas->fillRect(0, MAP_Y0 + MAP_UA_H, w, h - (MAP_Y0 + MAP_UA_H), gClearColor);
         alerts.drawLegend(*canvas, w / 2, h - 24);
         return;
     }
@@ -143,12 +176,15 @@ void drawAlertsPortrait() {
     text(l2, 26, cardTop + 48, roboto_14, C_GRAY);
 }
 
+// Top of the weather content: the header line above it is not cleared
+constexpr int WX_TOP = 40;
+
 // Detailed forecast in portrait: every second hour (six columns fit 240 px)
 void drawWeatherDetailPortrait(uint16_t bg) {
     int w = canvas->width();
     text("Наступні 12 годин", 16, 50, roboto_14, C_GRAY);
     for (int i = 0; i < 6; i++) {
-        const auto& h = weather.hours[i * 2];
+        const auto& h = weather.hours[i];
         int cx = 20 + i * 40;
         text(h.hour >= 0 ? String(h.hour) : String("--"), cx, 80, roboto_14, C_WHITE, CENTER);
         drawWeatherIcon(*canvas, cx, 102, 13, h.code, h.day, bg);
@@ -165,7 +201,9 @@ void drawWeatherDetailPortrait(uint16_t bg) {
 }
 
 void drawWeatherPortrait(uint16_t bg) {
+    if (!weatherNeedsDraw()) return;
     int w = canvas->width();
+    canvas->fillRect(0, WX_TOP, w, canvas->height() - WX_TOP, gClearColor);   // icons do not erase: clear first
     if (!weather.valid) {
         text("Завантаження...", w / 2, 160, roboto_25, C_GRAY, CENTER);
         if (weather.lastHttpCode != 0)

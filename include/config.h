@@ -30,6 +30,7 @@
 #define STATIC_IP_DEFAULT 0      // DHCP: the S2 board holds the static 192.168.1.244
 #define TFT_ROTATION 1           // landscape 320x240; flip with the web admin if upside down
 #define DISPLAY_SELFTEST 0
+#define DISPLAY_EDGE_TEST 0     // 1: draw an edge frame and the panel size instead of pages (diagnostics)
 #define BACKLIGHT_PIN 21
 #define BACKLIGHT_CH  0
 #define STATUS_LED_PIN -1        // the on-board RGB LED is not used for status
@@ -44,9 +45,10 @@
 #define XPT_IRQ  36
 #define TOUCH_RAW_MIN 200
 #define TOUCH_RAW_MAX 3900
-#define TOUCH_SWAP_XY 0
-#define TOUCH_INVERT_X 0
-#define TOUCH_INVERT_Y 0
+#define TOUCH_SWAP_XY 1
+#define TOUCH_INVERT_X 1
+#define TOUCH_INVERT_Y 1
+#define TOUCH_OFFSET_X -5       // px, after mapping: taps landed ~10 px right of the target
 #define TOUCH_EDGE 40            // left/right strip (px) that flips pages
 
 // Ambient light: LDR divider on GPIO34 (no APDS9960 on this board, so no gestures)

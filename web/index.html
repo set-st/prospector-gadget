@@ -119,6 +119,13 @@ input[type=range]{accent-color:var(--acc);width:200px}
 .operiods{display:flex;flex-wrap:wrap;gap:6px;padding:4px 16px 8px;font-size:12px}
 .operiods span{border:1px solid #3a3a38;border-radius:999px;padding:3px 9px;background:#1c1c1a}
 .operiods span.now{border-color:#e80000;color:#ffb4a8}
+.tzbox{position:relative;width:100%;max-width:420px;background:#000;border:1px solid var(--brd2);border-radius:6px;touch-action:none;user-select:none;cursor:crosshair;margin:6px 0}
+.tz{position:absolute;box-sizing:border-box;border:2px solid #2f8cff;background:rgba(47,140,255,.22);color:#fff;font-size:11px;display:flex;align-items:center;justify-content:center;overflow:hidden;cursor:pointer}
+.tz.sel{border-color:#ffd000;background:rgba(255,208,0,.25)}
+.tz.tmp{border-style:dashed;pointer-events:none}
+.tzrow{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:8px 16px;border-top:1px solid var(--brd2)}
+.tzrow.sel{background:var(--card2)}
+.tzrow input[type=number]{width:70px}
 </style>
 </head>
 <body>
@@ -240,11 +247,12 @@ input[type=range]{accent-color:var(--acc);width:200px}
 <!-- ============ DISPLAY ============ -->
 <section class="view" id="v-display">
   <div class="split">
-    <div class="side"><a href="#/display" data-to="d-bright">Яскравість</a><a href="#/display" data-to="d-pages">Сторінки</a><a href="#/display" data-to="d-weather">Погода</a><a href="#/display" data-to="d-sensor">Жести</a><a href="#/display" data-to="d-alarm">Тривога</a><a href="#/display" data-to="d-sound">Звук</a></div>
+    <div class="side"><a href="#/display" data-to="d-bright">Яскравість</a><a href="#/display" data-to="d-pages">Сторінки</a><a href="#/display" data-to="d-weather">Погода</a><a href="#/display" data-to="d-sensor">Жести</a><a href="#/display" data-to="d-alarm">Тривога</a><a href="#/display" data-to="d-sound">Звук</a><a href="#/display" data-to="d-taps">Тап-зони</a></div>
     <div>
       <div class="sec" id="d-bright"><div class="hd"><b>Яскравість</b><small>Підсвітка екрана.</small></div>
         <div class="row"><div class="l"><b>Екран увімкнено</b><small>Вимикає підсвітку. Дотик або помах руки вмикає знову.</small></div><div class="v"><label class="sw"><input type="checkbox" data-k="power"><span></span></label></div></div>
         <div class="row"><div class="l"><b>Поворот зображення</b><small>За годинниковою стрілкою. На CYD доступні 90° і 270° (портретна орієнтація), на S2 — 0° і 180°.</small></div><div class="v"><select data-k="rotation" data-num="1" id="rotSel"><option value="0">0°</option><option value="90">90°</option><option value="180">180°</option><option value="270">270°</option></select></div></div>
+        <div class="row cyd-only" id="tcRow"><div class="l"><b>Калібрування тачскріна</b><small id="tcHelp">Натискайте мішені на екрані по черзі (чотири кути і центр). Статус з’явиться тут.</small></div><div class="v"><button class="btn" id="tcStart" onclick="tcAction('start')">Калібрувати</button> <button class="btn pri" id="tcApply" onclick="tcAction('apply')" hidden>Застосувати</button> <button class="btn" id="tcCancel" onclick="tcAction('cancel')" hidden>Скасувати</button> <button class="btn" id="tcClear" onclick="tcAction('clear')">Скинути</button></div></div>
         <div class="row"><div class="l"><b>Автояскравість</b><small id="luxSrc">За датчиком освітленості.</small></div><div class="v"><label class="sw"><input type="checkbox" data-k="auto_bright"><span></span></label></div></div>
         <div class="row"><div class="l"><b>Яскравість у темряві</b><small>Авторежим, світло 0.</small></div><div class="v"><input type="range" data-k="bright_min" min="1" max="100"><span class="mono rv"></span><span class="unit">%</span></div></div>
         <div class="row"><div class="l"><b>Яскравість при світлі</b><small>Авторежим, світло ≥ 100.</small></div><div class="v"><input type="range" data-k="bright_max" min="1" max="100"><span class="mono rv"></span><span class="unit">%</span></div></div>
@@ -276,6 +284,12 @@ input[type=range]{accent-color:var(--acc);width:200px}
         <div class="row"><div class="l"><b>Сигнал при загрозі</b><small>Короткий подвійний сигнал, коли громада стає жовтою.</small></div><div class="v"><label class="sw"><input type="checkbox" data-k="buzz_yellow"><span></span></label><button class="btn ib" title="Прослухати" onclick="buzz('threat')"><svg><use href="#i-play2"/></svg></button></div></div>
         <div class="row"><div class="l"><b>Тихі години</b><small>Без звуку вночі.</small></div><div class="v"><label class="sw"><input type="checkbox" data-k="quiet"><span></span></label><input type="number" data-k="quiet_from" min="0" max="23"><span class="unit">–</span><input type="number" data-k="quiet_to" min="0" max="23"><span class="unit">год</span></div></div>
         <div class="row"><div class="l"><b>Зупинити звук</b></div><div class="v"><button class="btn" onclick="buzz('stop')">Стоп</button></div></div>
+        <div class="sec" id="d-taps"><div class="hd"><b>Тап-зони</b><small>Прямокутники на екрані, кожен з функцією. Положення в % від поточного розміру екрана (поворот враховується), однаково для S2 і CYD. Зони мають пріоритет; краї гортають сторінки там, де зон немає.</small></div>
+          <div class="row"><div class="l"><b>Макет</b><small id="tzSize"></small></div><div class="v"><button class="btn" onclick="tzShow()">Показати тап-зони</button></div></div>
+          <div class="row" style="display:block"><div id="tzBox" class="tzbox"></div><small>Перетягніть по макету, щоб додати зону. Клік по зоні — вибрати. «Показати» виводить на пристрій збережені зони на 8 секунд.</small></div>
+          <div id="tzList"></div>
+          <div class="row"><div class="l"><b>Зберегти</b><small>Зміни діють одразу, без перезавантаження.</small></div><div class="v"><button class="btn" onclick="tzAdd()">Додати зону</button> <button class="btn" onclick="tzClear()">Очистити</button> <button class="btn pri" onclick="tzSave()">Зберегти зони</button></div></div>
+        </div>
       </div>
     </div>
   </div>
@@ -348,6 +362,101 @@ let tt;function toast(m,err){const t=$('#toast');t.textContent=m;t.className='on
 const fmtUp=s=>{const d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);return(d?d+'д ':'')+h+'г '+m+'хв'};
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 
+/* ---------- tap zones ---------- */
+const TZ_ACTIONS=[['Нічого (зона глушить дотик)',0],['Попередня сторінка',1],['Наступна сторінка',2],['Екран вкл/вимк',3],['Деталі (погода, карта)',4],['Автозміна сторінок',5],['Яскравість + (вимикає авто)',6],['Яскравість − (вимикає авто)',7]];
+const TZ_LABEL={1:'<',2:'>',3:'Екран',4:'Деталі',5:'Авто',6:'Яскр+',7:'Яскр−'};
+const TZ_P=1000, TZ_MIN=10;   // permille; the smallest side of a zone
+let tzZones=[], tzSel=-1;
+const tzPc=v=>(v/10).toFixed(1).replace(/\.0$/,'');
+function tzSize(){const cyd=ST.board==='cyd';let w=cyd?320:280,h=240;if(S.rotation===90||S.rotation===270)[w,h]=[h,w];return{w,h}}
+function tzLoad(){tzZones=(S.tap_zones||[]).map(a=>({x:a[0],y:a[1],w:a[2],h:a[3],a:a[4]}));tzSel=-1;tzRender()}
+function tzRender(){
+  const {w,h}=tzSize();
+  $('#tzSize').textContent=`Екран ${w}×${h} px, поворот ${S.rotation||0}°`;
+  const box=$('#tzBox');box.style.aspectRatio=`${w} / ${h}`;
+  box.innerHTML=tzZones.map((z,i)=>`<div class="tz${i===tzSel?' sel':''}" data-i="${i}" style="left:${z.x/10}%;top:${z.y/10}%;width:${z.w/10}%;height:${z.h/10}%">${esc(TZ_LABEL[z.a]||'')}</div>`).join('');
+  $('#tzList').innerHTML=tzZones.map((z,i)=>`<div class="tzrow${i===tzSel?' sel':''}" data-i="${i}"><b>${i+1}</b>
+    X <input type="number" min="0" max="100" step="0.1" data-f="x" value="${tzPc(z.x)}"> %
+    Y <input type="number" min="0" max="100" step="0.1" data-f="y" value="${tzPc(z.y)}"> %
+    Ш <input type="number" min="0.1" max="100" step="0.1" data-f="w" value="${tzPc(z.w)}"> %
+    В <input type="number" min="0.1" max="100" step="0.1" data-f="h" value="${tzPc(z.h)}"> %
+    <select data-f="a">${TZ_ACTIONS.map(([n,v])=>`<option value="${v}"${v===z.a?' selected':''}>${esc(n)}</option>`).join('')}</select>
+    <button class="btn" data-del="1">Видалити</button></div>`).join('')||'<small>Зон немає: працюють лише краї (ліворуч і праворуч — сторінки).</small>';
+}
+function tzPoint(e){const r=$('#tzBox').getBoundingClientRect();
+  return {x:Math.round(Math.min(TZ_P,Math.max(0,(e.clientX-r.left)/r.width*TZ_P))),y:Math.round(Math.min(TZ_P,Math.max(0,(e.clientY-r.top)/r.height*TZ_P)))}}
+function tzBind(){
+  const box=$('#tzBox');const EDGE=7;   // px: how close to a side the pointer must be to resize
+  let drag=null, zdrag=null;            // drag: new zone; zdrag: move or resize of zone zdrag.i
+  const tzClamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v));
+  const sideAt=(el,e)=>{const r=el.getBoundingClientRect();
+    return{l:e.clientX-r.left<EDGE,r:r.right-e.clientX<EDGE,t:e.clientY-r.top<EDGE,b:r.bottom-e.clientY<EDGE}};
+  const cursorFor=g=>{
+    if(g.l||g.r){if(g.t||g.b)return(g.l===g.t)?'nwse-resize':'nesw-resize';return'ew-resize'}
+    if(g.t||g.b)return'ns-resize';
+    return'move';
+  };
+  box.addEventListener('pointerdown',e=>{
+    box.setPointerCapture(e.pointerId);
+    const el=e.target.closest('.tz');
+    if(el){
+      const i=+el.dataset.i,g=sideAt(el,e),mv=!(g.l||g.r||g.t||g.b);
+      tzSel=i;zdrag={i,mv,g,start:tzPoint(e),orig:{...tzZones[i]}};
+      tzRender();return;
+    }
+    drag=tzPoint(e);
+  });
+  box.addEventListener('pointermove',e=>{
+    if(zdrag){
+      const p=tzPoint(e),o=zdrag.orig,z=tzZones[zdrag.i],g=zdrag.g;
+      const dx=p.x-zdrag.start.x,dy=p.y-zdrag.start.y;
+      if(zdrag.mv){z.x=tzClamp(o.x+dx,0,TZ_P-o.w);z.y=tzClamp(o.y+dy,0,TZ_P-o.h)}
+      else{
+        if(g.l){const right=o.x+o.w;z.x=tzClamp(o.x+dx,0,right-TZ_MIN);z.w=right-z.x}
+        if(g.r)z.w=tzClamp(o.w+dx,TZ_MIN,TZ_P-o.x);
+        if(g.t){const bottom=o.y+o.h;z.y=tzClamp(o.y+dy,0,bottom-TZ_MIN);z.h=bottom-z.y}
+        if(g.b)z.h=tzClamp(o.h+dy,TZ_MIN,TZ_P-o.y);
+      }
+      tzRender();return;
+    }
+    const el=e.target.closest('.tz');
+    box.style.cursor=el?cursorFor(sideAt(el,e)):'crosshair';
+    if(!drag)return;
+    const p=tzPoint(e);
+    let t=box.querySelector('.tmp');if(!t){t=document.createElement('div');t.className='tz tmp';box.appendChild(t)}
+    t.style.left=Math.min(drag.x,p.x)/10+'%';t.style.top=Math.min(drag.y,p.y)/10+'%';
+    t.style.width=Math.abs(p.x-drag.x)/10+'%';t.style.height=Math.abs(p.y-drag.y)/10+'%';
+  });
+  box.addEventListener('pointerup',e=>{
+    if(zdrag){zdrag=null;tzRender();return}
+    if(!drag)return;const p=tzPoint(e),d=drag;drag=null;box.querySelector('.tmp')?.remove();
+    const w=Math.abs(p.x-d.x),h=Math.abs(p.y-d.y);
+    if(w>=TZ_MIN&&h>=TZ_MIN&&tzZones.length<12){
+      tzZones.push({x:Math.min(d.x,p.x),y:Math.min(d.y,p.y),w,h,a:4});tzSel=tzZones.length-1;
+    } else tzSel=-1;
+    tzRender();
+  });
+  $('#tzList').addEventListener('change',e=>{
+    const row=e.target.closest('.tzrow');if(!row)return;const z=tzZones[+row.dataset.i];const f=e.target.dataset.f;
+    if(f==='a')z.a=+e.target.value;
+    else {const v=parseFloat(e.target.value);if(!isFinite(v))return tzRender();z[f]=Math.round(v*10)}
+    tzZones[+row.dataset.i]=tzFix(z);tzRender();
+  });
+  $('#tzList').addEventListener('click',e=>{
+    const row=e.target.closest('.tzrow');if(!row)return;
+    if(e.target.dataset.del){tzZones.splice(+row.dataset.i,1);tzSel=-1;tzRender()}
+    else if(e.target.tagName!=='INPUT'&&e.target.tagName!=='SELECT'&&e.target.tagName!=='BUTTON'){tzSel=+row.dataset.i;tzRender()}
+  });
+}
+function tzFix(z){ // keeps the zone inside the screen and above the minimum size
+  z.x=Math.max(0,Math.min(TZ_P-TZ_MIN,z.x));z.y=Math.max(0,Math.min(TZ_P-TZ_MIN,z.y));
+  z.w=Math.max(TZ_MIN,Math.min(TZ_P-z.x,z.w));z.h=Math.max(TZ_MIN,Math.min(TZ_P-z.y,z.h));return z}
+function tzAdd(){if(tzZones.length>=12)return toast('Не більше 12 зон',true);
+  tzZones.push({x:400,y:400,w:200,h:200,a:4});tzSel=tzZones.length-1;tzRender()}
+async function tzSave(){await save({tap_zones:tzZones.map(z=>[z.x,z.y,z.w,z.h,z.a])})}
+async function tzClear(){if(!confirm('Очистити всі тап-зони? Працюватимуть лише краї.'))return;tzZones=[];tzSel=-1;tzRender();await save({tap_zones:[]})}
+async function tzShow(){try{await post('/api/tapzones/show');toast('На пристрої 8 с показано збережені зони')}catch(e){toast('Помилка: '+e.message,true)}}
+
 /* ---------- settings binding ---------- */
 async function save(o,quiet){
   try{const r=await post('/api/settings',o);Object.assign(S,o);delete S.pass;delete S.wifi_pass;
@@ -402,6 +511,27 @@ function renderPageButtons(){
 }
 
 /* ---------- status ---------- */
+// ---- touch calibration (CYD) ----
+let tcTimer=null;
+function tcShow(st){
+  const help=$('#tcHelp');
+  if(st.state==='waiting')help.textContent=`Точка ${st.step+1} з ${st.total}: натисніть мішень на екрані.`;
+  else if(st.state==='result')help.textContent=st.ok?`Готово: похибка ${st.rms.toFixed(1)} px. Застосувати?`:`Точки не сходяться (похибка ${st.rms.toFixed(1)} px). Скасуйте і повторіть.`;
+  else help.textContent=st.saved?'Калібровку збережено і вона застосована.':'Калібровку ще не виконано, діють значення з config.h.';
+  $('#tcStart').hidden=st.state!=='idle';
+  $('#tcApply').hidden=!(st.state==='result'&&st.ok);
+  $('#tcCancel').hidden=st.state==='idle';
+  $('#tcClear').hidden=st.state!=='idle'||!st.saved;
+  if(st.state!=='idle'&&!tcTimer){tcTimer=setInterval(tcPoll,1000)}
+  if(st.state==='idle'&&tcTimer){clearInterval(tcTimer);tcTimer=null}
+}
+async function tcPoll(){try{tcShow(await (await api('/api/touchcal')).json())}catch(e){}}
+async function tcAction(a){
+  if(a==='clear'&&!confirm('Скинути калібровку тачскріна?'))return;
+  try{const r=await post('/api/touchcal',{action:a});tcShow(r);toast(r.ok?'Готово':'Не вдалося',!r.ok)}
+  catch(e){toast('Помилка: '+e.message,true)}
+}
+
 async function refresh(){
   try{ST=await getJ('/api/status');$('#hdot').className='dot ok'}catch(e){$('#hdot').className='dot bad';return}
   const a=ST.alerts;
@@ -446,6 +576,8 @@ function applyBoard(st){
   $('#screen').hidden=cyd;$('#noPv').hidden=!cyd;
   $('#luxSrc').textContent=st.has_apds?LUX_HELP_APDS:LUX_HELP_LDR;
   $$('#rotSel option').forEach(o=>{o.disabled=!cyd&&(o.value==='90'||o.value==='270')});
+  $('#tcRow').hidden=!cyd;
+  if(cyd)tcPoll();
   $('#buzzHelp').textContent=cyd?'Пасивний динамік на GPIO26 вбудований у плату. Пін зазвичай 26.':BUZZ_HELP_DEFAULT;
   $('#d-sensor').hidden=!st.has_apds;
   document.querySelector('a[data-to="d-sensor"]').hidden=!st.has_apds;
@@ -626,11 +758,12 @@ async function pollLog(){if(view!=='log'||logPaused)return;
 
 /* ---------- router ---------- */
 function route(){const v=(location.hash.match(/^#\/(\w+)/)||[])[1]||'dashboard';view=$('#v-'+v)?v:'dashboard';
+  if(view==='display')tzLoad();
   $$('section.view').forEach(s=>s.classList.toggle('on',s.id==='v-'+view));
   $$('#nav a').forEach(a=>a.classList.toggle('on',a.getAttribute('href')==='#/'+view));
   if(view==='dashboard')shot();if(view==='alerts')loadAlerts();if(view==='outages')loadOutages();if(view==='log')pollLog()}
 window.onhashchange=route;
-(async()=>{bind();bindMap();bindScreen();
+(async()=>{bind();bindMap();bindScreen();tzBind();
   try{S=await getJ('/api/settings');fillSettings()}catch(e){toast('Немає зв\'язку з пристроєм',true)}
   loadWxPoints();
   await refresh();route();

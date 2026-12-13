@@ -33,7 +33,15 @@ extern void showPage(int page);
 extern void nextPage(int dir);
 extern int getCurrentPage();
 extern void applySettings(uint32_t changed);
+extern void showTapZones(uint32_t ms);
 extern void tapAt(int x, int y);
+#ifdef BOARD_CYD
+extern void touchCalStart();
+extern void touchCalCancel();
+extern bool touchCalApplyPending();
+extern void touchCalClear();
+extern void touchCalFillStatus(JsonDocument& d);
+#endif
 extern void playSignal(int what, int tune);
 extern Buzzer buzzer;
 
@@ -49,6 +57,11 @@ public:
         s.on("/api/settings", HTTP_GET, handleGetSettings);
         s.on("/api/settings", HTTP_POST, handleSetSettings);
         s.on("/api/page", HTTP_POST, handlePage);
+        s.on("/api/tapzones/show", HTTP_POST, [] {   // outlines of the saved tap zones on the screen
+            if (!guard()) return;
+            showTapZones(TAP_ZONES_SHOW_MS);
+            sendOk();
+        });
         s.on("/api/page/next", HTTP_POST, [] { if (guard()) { nextPage(1); sendPage(); } });
         s.on("/api/page/prev", HTTP_POST, [] { if (guard()) { nextPage(-1); sendPage(); } });
         s.on("/api/screen", HTTP_GET, handleScreen);
@@ -70,6 +83,31 @@ public:
             tapAt(in["x"] | 140, in["y"] | 120);
             sendPage();
         });
+#ifdef BOARD_CYD
+        // touch calibration: the device shows five targets, the admin page starts and applies it
+        s.on("/api/touchcal", HTTP_GET, [] {
+            if (!guard()) return;
+            JsonDocument d;
+            touchCalFillStatus(d);
+            sendJson(d);
+        });
+        s.on("/api/touchcal", HTTP_POST, [] {
+            if (!guard()) return;
+            JsonDocument in;
+            if (deserializeJson(in, gWebServer->arg("plain"))) { gWebServer->send(400, "application/json", "{\"ok\":false}"); return; }
+            String action = in["action"] | "";
+            bool ok = true;
+            if (action == "start") touchCalStart();
+            else if (action == "cancel") touchCalCancel();
+            else if (action == "apply") ok = touchCalApplyPending();
+            else if (action == "clear") touchCalClear();
+            else ok = false;
+            JsonDocument d;
+            touchCalFillStatus(d);
+            d["ok"] = ok;
+            sendJson(d, ok ? 200 : 400);
+        });
+#endif
         s.on("/api/alerts", HTTP_GET, handleAlerts);
         s.on("/api/outages", HTTP_GET, handleOutages);
         s.on("/api/weather/points", HTTP_GET, handleWeatherPoints);
