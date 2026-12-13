@@ -68,10 +68,19 @@ public:
     String name;                  // point name on airmon, empty for unnamed points
     int point = 0;                // point the data belongs to (0 = airmon's home point)
 
-    // pointId 0 asks airmon for its home point; the key goes out as X-Api-Key when set
-    bool fetch(int pointId, const char* key) {
-        String url = WEATHER_API_URL;
-        if (pointId > 0) url += "?point=" + String(pointId);
+    // pointId > 0: that cached point. pointId 0: the given home coordinates (NaN = no home set).
+    // The key goes out as X-Api-Key when set.
+    bool fetch(const String& base, int pointId, float homeLat, float homeLon, const char* key) {
+        String url = base;
+        if (pointId > 0) {
+            url += "/api/weather/compact?point=" + String(pointId);
+        } else {
+            if (isnan(homeLat) || isnan(homeLon)) {
+                lastHttpCode = 0;
+                return false;
+            }
+            url += "/api/weather/compact?lat=" + String(homeLat, 4) + "&lon=" + String(homeLon, 4);
+        }
         WiFiClient client;
         HTTPClient http;
         http.useHTTP10(true);
@@ -115,12 +124,12 @@ public:
 };
 
 // Body of airmon's list of cached points (for the web admin); empty string on failure.
-static String fetchWeatherPoints(const char* key, int& httpCode) {
+static String fetchWeatherPoints(const String& base, const char* key, int& httpCode) {
     WiFiClient client;
     HTTPClient http;
     http.useHTTP10(true);
     http.setTimeout(10000);
-    if (!http.begin(client, WEATHER_POINTS_API_URL)) return "";
+    if (!http.begin(client, base + "/api/v1/weather/points")) return "";
     if (key && *key) http.addHeader("X-Api-Key", key);
     httpCode = http.GET();
     String body = httpCode == HTTP_CODE_OK ? http.getString() : "";

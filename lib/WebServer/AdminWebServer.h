@@ -268,7 +268,7 @@ private:
     static void handleWeatherPoints() {
         if (!guard()) return;
         int code = 0;
-        String body = fetchWeatherPoints(cfg.outagesKey.c_str(), code);
+        String body = fetchWeatherPoints(cfg.weatherUrl, cfg.outagesKey.c_str(), code);
         JsonDocument d;
         if (body.isEmpty() || deserializeJson(d, body)) {
             d.clear();

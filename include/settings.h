@@ -66,7 +66,8 @@ struct Settings {
     bool quiet = false;              // no sound at night
     int quietFrom = 23, quietTo = 7;
     // weather (airmon cache)
-    int weatherPoint = 0;            // 0 = airmon's home point, otherwise a cached point id
+    String weatherUrl = WEATHER_BASE_URL;  // airmon base address, e.g. http://192.168.1.58:8099
+    int weatherPoint = 0;            // 0 = home hromada from the alerts tab, otherwise a cached point id
     int weatherInterval = 15;        // minutes
 
     void toJson(JsonObject o, bool secrets) const {
@@ -116,6 +117,7 @@ struct Settings {
         o["quiet"] = quiet;
         o["quiet_from"] = quietFrom;
         o["quiet_to"] = quietTo;
+        o["weather_url"] = weatherUrl;
         o["weather_point"] = weatherPoint;
         o["weather_interval"] = weatherInterval;
         if (secrets) {
@@ -187,6 +189,15 @@ struct Settings {
         if (flag(o, "quiet", quiet)) ch |= CH_ANY;
         if (num(o, "quiet_from", quietFrom, 0, 23)) ch |= CH_ANY;
         if (num(o, "quiet_to", quietTo, 0, 23)) ch |= CH_ANY;
+        if (o["weather_url"].is<const char*>()) {
+            String url = o["weather_url"].as<const char*>();
+            url.trim();
+            bool httpUrl = url.startsWith("http://") || url.startsWith("https://");
+            if (httpUrl && url.length() <= 120 && url != weatherUrl) {
+                weatherUrl = url;
+                ch |= CH_WEATHER;
+            }
+        }
         if (num(o, "weather_point", weatherPoint, 0, 1000000)) ch |= CH_WEATHER;
         if (num(o, "weather_interval", weatherInterval, 5, 180)) ch |= CH_WEATHER;
         if (ch) ch |= CH_ANY;

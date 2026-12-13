@@ -740,7 +740,8 @@ void updateOutages() {
 
 bool updateWeather() {
     if (WiFi.status() != WL_CONNECTED) return false;
-    bool ok = weather.fetch(cfg.weatherPoint, cfg.outagesKey.c_str());
+    bool ok = weather.fetch(cfg.weatherUrl, cfg.weatherPoint, alerts.homeLat, alerts.homeLon,
+                            cfg.outagesKey.c_str());
     logf("[Weather] %s (HTTP %d) point %d: %.1f C, code %d\n", ok ? "ok" : "FAILED",
          weather.lastHttpCode, cfg.weatherPoint, weather.temp, weather.code);
     return ok;
@@ -753,6 +754,7 @@ void applySettings(uint32_t ch) {
     if (ch & CH_TIME) configTzTime(cfg.tz.c_str(), cfg.ntp.c_str(), "pool.ntp.org");
     if (ch & CH_HOME) {
         alerts.setHome(cfg.homeOblast.c_str(), cfg.homeHromada.c_str());
+        if (cfg.weatherPoint == 0) forceWeather = true;   // weather follows the home hromada
     }
     if (ch & CH_WEATHER) forceWeather = true;
     if (ch & CH_BUZZER) buzzer.begin(cfg.buzzerPin);

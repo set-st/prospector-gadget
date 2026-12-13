@@ -255,7 +255,8 @@ input[type=range]{accent-color:var(--acc);width:200px}
       </div>
       <div class="sec" id="d-weather"><div class="hd"><b>Погода</b><small>Дані з кешу погоди airmon (Open-Meteo, CC BY 4.0).</small></div>
         <div class="row"><div class="l"><b>Зараз</b></div><div class="v mono" id="wxNow">—</div></div>
-        <div class="row"><div class="l"><b>Точка</b><small>Домашня точка airmon або інша з кешу погоди. Список оновлюється при відкритті налаштувань.</small></div><div class="v"><select data-k="weather_point" data-num="1" id="wxPoint"><option value="0">Домашня точка airmon</option></select></div></div>
+        <div class="row"><div class="l"><b>Адреса API</b><small>Адреса airmon, наприклад http://192.168.1.58:8099.</small></div><div class="v"><input type="text" data-k="weather_url" spellcheck="false"></div></div>
+        <div class="row"><div class="l"><b>Точка</b><small>Домашня громада з вкладки «Тривоги» або інша точка з кешу погоди. Список оновлюється при відкритті налаштувань.</small></div><div class="v"><select data-k="weather_point" data-num="1" id="wxPoint"><option value="0">Домашня громада</option></select></div></div>
         <div class="row"><div class="l"><b>Інтервал оновлення</b></div><div class="v"><input type="number" data-k="weather_interval" min="5" max="180"><span class="unit">хв</span></div></div>
       </div>
       <div class="sec" id="d-sensor"><div class="hd"><b>Жести</b><small>Датчик наближення APDS9960.</small></div>
@@ -420,7 +421,7 @@ async function refresh(){
   $('#proxNow').textContent=ST.prox??'—';
   const w=ST.weather||{};const deg=v=>Math.round(v)+'°';
   $('#sWx').textContent=w.valid?deg(w.temp):'—';$('#sWxS').textContent=w.valid?w.text:(w.http?'HTTP '+w.http:'завантаження');
-  $('#wxNow').textContent=w.valid?`${deg(w.temp)} · ${w.text} · ${w.humidity}% · ${w.wind.toFixed(1)} м/с · ${w.name||(w.point?'точка '+w.point:'домашня точка')} · ${Math.round(w.age/60)} хв тому`:'немає даних'+(w.http?` (HTTP ${w.http})`:'');
+  $('#wxNow').textContent=w.valid?`${deg(w.temp)} · ${w.text} · ${w.humidity}% · ${w.wind.toFixed(1)} м/с · ${w.name||(w.point?'точка '+w.point:'домашня громада')} · ${Math.round(w.age/60)} хв тому`:'немає даних'+(w.http?` (HTTP ${w.http})`:'');
   $('#infoBar').innerHTML=[['Версія',ST.version],['Хост',ST.hostname],['IP',ST.ip],['MAC',ST.mac],['Мережа',ST.ssid||'—'],['Працює',fmtUp(ST.uptime)],['Сторінка',PAGES[ST.page]]].map(([k,v])=>`<span>${k}<b>${esc(v)}</b></span>`).join('');
   $('#fwVer').textContent=`${ST.version} · ${ST.build}`;
   if(ST.slot_size)$('#fwSlot').textContent=`${(ST.sketch_size/1048576).toFixed(2)} з ${(ST.slot_size/1048576).toFixed(2)} МБ (${Math.round(ST.sketch_size/ST.slot_size*100)}%) · ${ST.partition}`;
@@ -519,9 +520,9 @@ async function loadAlerts(){
 // Fills the weather point list from the device proxy; called once at start, not on every refresh
 async function loadWxPoints(){
   const sel=$('#wxPoint');if(!sel)return;
-  const home='<option value="0">Домашня точка airmon</option>';
+  const home='<option value="0">Домашня громада</option>';
   try{const d=await getJ('/api/weather/points');
-    sel.innerHTML=home+(d.points||[]).map(p=>`<option value="${p.id}">${esc(p.name||('id '+p.id))}${p.home?' (домашня)':''}</option>`).join('');
+    sel.innerHTML=home+(d.points||[]).map(p=>`<option value="${p.id}">${esc(p.name||('id '+p.id))}</option>`).join('');
   }catch(e){sel.innerHTML=home}
   sel.value=String(S.weather_point??0);
 }
