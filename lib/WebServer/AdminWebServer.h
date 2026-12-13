@@ -92,8 +92,13 @@ public:
             if (!guard()) return;
             sendOk();
             delay(500);
+#if CONFIG_IDF_TARGET_ESP32S2
             logf("[Boot] -> USB download mode\n");
             usb_persist_restart(RESTART_BOOTLOADER);
+#else
+            logf("[Boot] restart requested\n");
+            ESP.restart();                       // no USB download mode here: BOOT+RST by hand
+#endif
         });
         s.onNotFound([] { gWebServer->send(404, "text/plain", "Not found"); });
         const char* keep[] = {"Authorization"};

@@ -10,7 +10,45 @@
 #define HOSTNAME    "prospector"
 #define TZ_KYIV     "EET-2EEST,M3.5.0/3,M10.5.0/4"
 
+#ifdef BOARD_CYD
+// ---------- ESP32-2432S028 ("CYD"): ESP32-WROOM-32, ILI9341 2.8" 320x240, XPT2046 resistive touch ----------
+#define SCREEN_W 320
+#define SCREEN_H 240
+#define TFT_MOSI  13
+#define TFT_MISO  12
+#define TFT_SCK   14
+#define TFT_CS    15
+#define TFT_DC     2
+#define TFT_RST   -1             // tied to the ESP32 reset on this board
+#define TFT_SPI_HZ 40000000
+#define TFT_ROTATION 1           // landscape 320x240; flip with the web admin if upside down
+#define DISPLAY_SELFTEST 0
+#define BACKLIGHT_PIN 21
+#define BACKLIGHT_CH  0
+#define STATUS_LED_PIN -1        // the on-board RGB LED is not used for status
+#define BUZZER_PIN_DEFAULT 26    // speaker (through the board's amplifier)
+
+// Resistive touch: its own SPI bus (HSPI), raw 12-bit values mapped to the screen.
+// Calibrate with the [Touch] log lines: tap the corners and set min/max to the raw extremes.
+#define XPT_CLK  25
+#define XPT_MOSI 32
+#define XPT_MISO 39
+#define XPT_CS   33
+#define XPT_IRQ  36
+#define TOUCH_RAW_MIN 200
+#define TOUCH_RAW_MAX 3900
+#define TOUCH_SWAP_XY 0
+#define TOUCH_INVERT_X 0
+#define TOUCH_INVERT_Y 0
+#define TOUCH_EDGE 40            // left/right strip (px) that flips pages
+
+// Ambient light: LDR divider on GPIO34 (no APDS9960 on this board, so no gestures)
+#define LDR_PIN 34
+#define HAS_APDS 0
+#else
 // ---------- Display: ST7789V 240x280 (real wiring, from the working ESPHome config) ----------
+#define SCREEN_W 280
+#define SCREEN_H 240
 #define TFT_SCK   36
 #define TFT_MOSI  35
 #define TFT_CS    34
@@ -22,6 +60,7 @@
 #define BACKLIGHT_PIN 39
 #define BACKLIGHT_CH  0
 #define STATUS_LED_PIN 15
+#define BUZZER_PIN_DEFAULT -1
 
 // ---------- I2C: CST816 touch + APDS9960 ----------
 #define I2C_SDA 8
@@ -33,6 +72,8 @@
 #define TOUCH_INVERT_X 0
 #define TOUCH_INVERT_Y 1
 #define TOUCH_EDGE 40            // left/right strip (px) that flips pages
+#define HAS_APDS 1
+#endif
 
 // ---------- Alerts defaults ----------
 #define ALERTS_API_URL "http://192.168.1.58:8099/api/alerts"

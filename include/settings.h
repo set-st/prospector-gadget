@@ -59,7 +59,7 @@ struct Settings {
     String outagesKey = "";
     int outagesInterval = OUTAGES_INTERVAL_MS / 1000;
     // buzzer (passive piezo on a free GPIO; -1 = none)
-    int buzzerPin = -1;
+    int buzzerPin = BUZZER_PIN_DEFAULT;
     int buzzerVolume = 60;           // %
     int alarmTune = 0, clearTune = 0;
     bool buzzYellow = false;         // short signal on "threat" too
@@ -227,6 +227,14 @@ struct Settings {
 
     // Free GPIOs on the S2 Mini: not the display, I2C, touch, LED, USB (19/20) or strapping 0/45/46
     static bool validBuzzerPin(int p) {
+#ifdef BOARD_CYD
+        // ESP32: output pins only (34..39 are input-only), not flash/UART/display/touch
+        static const int usedCyd[] = {0, 1, 2, 3, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 21, 25, 32, 33};
+        if (p == -1) return true;
+        if (p < 0 || p > 33) return false;
+        for (int u : usedCyd) if (p == u) return false;
+        return true;
+#endif
         static const int used[] = {0, 8, 9, 10, 15, 19, 20, 33, 34, 35, 36, 38, 39, 45, 46};
         if (p == -1) return true;
         if (p < 1 || p > 44 || (p >= 22 && p <= 32)) return false;   // 22..32: not on the module

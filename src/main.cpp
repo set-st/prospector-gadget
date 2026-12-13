@@ -1,5 +1,6 @@
 // Prospector - desk display: clock, sensors/network info, air-raid alert map by hromada.
-// Board: LOLIN S2 Mini, ST7789V 240x280, CST816 touch, APDS9960.
+// Boards: LOLIN S2 Mini (ST7789V 280x240, CST816 touch, APDS9960) or, with -DBOARD_CYD,
+// ESP32-2432S028 "CYD" (ILI9341 320x240, XPT2046 resistive touch, LDR).
 
 #include <Arduino.h>
 #include <WiFi.h>
@@ -11,7 +12,12 @@
 #include <ArduinoOTA.h>
 #include <HTTPClient.h>
 #include <Adafruit_GFX.h>
+#ifdef BOARD_CYD
+#include <Adafruit_ILI9341.h>
+#include "xpt2046.h"
+#else
 #include <Adafruit_ST7789.h>
+#endif
 
 #include "config.h"
 #include "secrets.h"
@@ -25,8 +31,14 @@
 #include "AdminWebServer.h"
 
 // ==================== GLOBALS ====================
+#ifdef BOARD_CYD
+Adafruit_ILI9341 tft(&SPI, TFT_DC, TFT_CS, TFT_RST);
+SPIClass touchSpi(HSPI);
+Xpt2046 touch(touchSpi, XPT_CS, XPT_IRQ);
+#else
 Adafruit_ST7789 tft(TFT_CS, TFT_DC, TFT_RST);
-GFXcanvas16* canvas = nullptr;   // 280x240 frame buffer -> no flicker
+#endif
+GFXcanvas16* canvas = nullptr;   // SCREEN_W x SCREEN_H frame buffer -> no flicker
 Settings cfg;
 AlertsData alerts;
 OutagesData outages;
@@ -50,7 +62,7 @@ bool mapZoomed = false;          // map page shows the home area full screen
 bool wxDetail = false;           // weather page shows the detailed forecast
 unsigned long detailAt = 0;      // when the popup / detail view was opened
 #define DETAIL_MS 20000
-#define MAP_X0 ((280 - MAP_UA_W) / 2)
+#define MAP_X0 ((SCREEN_W - MAP_UA_W) / 2)
 #define MAP_Y0 34
 
 bool apMode = false;
@@ -163,8 +175,10 @@ void st7789vInit() {
 }
 
 void setupDisplay() {
-    pinMode(STATUS_LED_PIN, OUTPUT);
-    digitalWrite(STATUS_LED_PIN, LOW);
+    if (STATUS_LED_PIN >= 0) {
+        pinMode(STATUS_LED_PIN, OUTPUT);
+        digitalWrite(STATUS_LED_PIN, LOW);
+    }
 
     ledcSetup(BACKLIGHT_CH, 5000, 8);
     ledcAttachPin(BACKLIGHT_PIN, BACKLIGHT_CH);
@@ -172,10 +186,15 @@ void setupDisplay() {
 
     // The panel is NOT on the default SPI pins of the S2 Mini (7/11):
     // bring the bus up on 34/36 before the driver calls SPI.begin().
+#ifdef BOARD_CYD
+    SPI.begin(TFT_SCK, TFT_MISO, TFT_MOSI, TFT_CS);
+    tft.begin(TFT_SPI_HZ);
+#else
     SPI.begin(TFT_SCK, -1, TFT_MOSI, -1);
     tft.init(240, 280, SPI_MODE3);       // also sets the 20 px row offset
     tft.setSPISpeed(TFT_SPI_HZ);
     st7789vInit();
+#endif
     tft.setRotation(cfg.flip ? (TFT_ROTATION + 2) % 4 : TFT_ROTATION);
 #if DISPLAY_SELFTEST
     logln("[Selftest] red, green, blue");
@@ -550,6 +569,13 @@ bool apdsBegin() {
 }
 
 void setupSensors() {
+#ifdef BOARD_CYD
+    touchSpi.begin(XPT_CLK, XPT_MISO, XPT_MOSI, -1);   // CS is driven by the driver
+    touch.begin();
+    pinMode(LDR_PIN, INPUT);
+    logln("[Touch] XPT2046 ok, LDR on GPIO34");
+    return;                                   // no APDS9960 / CST816 on this board
+#else
     // Bus check / recovery: a device stuck mid-transfer holds SDA low;
     // clocking SCL 9 times usually releases it.
     pinMode(I2C_SDA, INPUT_PULLUP);
@@ -586,9 +612,16 @@ void setupSensors() {
 
     pinMode(TOUCH_INT_PIN, INPUT_PULLUP);
     attachInterrupt(digitalPinToInterrupt(TOUCH_INT_PIN), []() { touchFlag = true; }, FALLING);
+#endif
 }
 
 void readLight() {
+#if !HAS_APDS
+    // LDR divider: a 12-bit reading, scaled to the APDS range the backlight curve uses
+    ambientLight = analogRead(LDR_PIN) * 16;
+    updateBacklight();
+    return;
+#endif
     if (!apdsOk) return;
     uint8_t b[2];
     if (!apdsRead(0x94, b, 2)) return;       // CDATAL/CDATAH
@@ -622,7 +655,7 @@ void readProximity() {
 void tapAt(int x, int y) {
     if (!cfg.power) return setPower(true);   // tap wakes the screen
     if (x < TOUCH_EDGE) return nextPage(-1);
-    if (x >= 280 - TOUCH_EDGE) return nextPage(1);
+    if (x >= SCREEN_W - TOUCH_EDGE) return nextPage(1);
     if (currentPage == PAGE_ALERTS && alerts.valid) {
         // whole country: tap zooms to the home area. Zoomed: tap a hromada for its card,
         // tap it again to close the card, tap outside Ukraine to zoom out.
@@ -645,6 +678,40 @@ void tapAt(int x, int y) {
     redrawNow = true;
 }
 
+// Maps a raw touch point to screen pixels (calibration in config.h) and handles flip.
+void tapFromRaw(uint16_t x, uint16_t y, const char* source) {
+    int w = SCREEN_W, h = SCREEN_H;
+#ifdef BOARD_CYD
+    long sxRaw = TOUCH_SWAP_XY ? y : x, syRaw = TOUCH_SWAP_XY ? x : y;
+    int sx = (int)((sxRaw - TOUCH_RAW_MIN) * (w - 1) / (TOUCH_RAW_MAX - TOUCH_RAW_MIN));
+    int sy = (int)((syRaw - TOUCH_RAW_MIN) * (h - 1) / (TOUCH_RAW_MAX - TOUCH_RAW_MIN));
+    sx = constrain(sx, 0, w - 1);
+    sy = constrain(sy, 0, h - 1);
+#else
+    int sx = TOUCH_SWAP_XY ? y : x, sy = TOUCH_SWAP_XY ? x : y;
+#endif
+    if (TOUCH_INVERT_X) sx = w - 1 - sx;
+    if (TOUCH_INVERT_Y) sy = h - 1 - sy;
+    if (cfg.flip) { sx = w - 1 - sx; sy = h - 1 - sy; }
+    logf("[Touch] %s raw x=%u y=%u -> screen %d,%d\n", source, x, y, sx, sy);
+    tapAt(sx, sy);
+}
+
+#ifdef BOARD_CYD
+// XPT2046: one tap per press; the panel stays "down" while the finger is held
+void handleTouch() {
+    static unsigned long lastTap = 0;
+    static bool wasDown = false;
+    if (!touch.pressed()) { wasDown = false; return; }
+    if (wasDown) return;
+    uint16_t x = 0, y = 0;
+    if (!touch.read(x, y)) return;
+    wasDown = true;
+    if (millis() - lastTap < 250) return;
+    lastTap = millis();
+    tapFromRaw(x, y, "xpt");
+}
+#else
 // CST816: reg 0x02 = finger count, 0x03..0x06 = X/Y (12 bit)
 void handleTouch() {
     static unsigned long lastTap = 0;
@@ -665,13 +732,9 @@ void handleTouch() {
     lastEvent = millis();
     if (fingers == 0 || !newTouch || millis() - lastTap < 250) return;
     lastTap = millis();
-    int sx = TOUCH_SWAP_XY ? y : x, sy = TOUCH_SWAP_XY ? x : y;
-    if (TOUCH_INVERT_X) sx = 279 - sx;
-    if (TOUCH_INVERT_Y) sy = 239 - sy;
-    if (cfg.flip) { sx = 279 - sx; sy = 239 - sy; }
-    logf("[Touch] raw x=%u y=%u -> screen %d,%d\n", x, y, sx, sy);
-    tapAt(sx, sy);
+    tapFromRaw(x, y, "cst");
 }
+#endif
 
 // ==================== DATA SOURCES ====================
 bool quietNow() {
@@ -764,7 +827,9 @@ void applySettings(uint32_t ch) {
 
 // ==================== SETUP / LOOP ====================
 void setup() {
+#if CONFIG_IDF_TARGET_ESP32S2
     Serial.enableReboot(false);   // don't jump to the bootloader when a PC app opens the port at 1200 baud
+#endif
     Serial.begin(115200);
     delay(300);
     cfg.load();
