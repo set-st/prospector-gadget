@@ -23,6 +23,15 @@ enum : uint32_t {
     CH_OUTAGES = 512, // outages source / interval
 };
 
+// The S2 frame buffer is fixed at 280x240, so only half turns keep its layout
+inline bool validRotation(int deg) {
+#ifdef BOARD_CYD
+    return deg == 0 || deg == 90 || deg == 180 || deg == 270;
+#else
+    return deg == 0 || deg == 180;
+#endif
+}
+
 struct Settings {
     // network
     String wifiSsid = WIFI_SSID, wifiPass = WIFI_PASSWORD, hostname = HOSTNAME;
@@ -36,7 +45,7 @@ struct Settings {
     String user = "admin", pass = OTA_PASSWORD;
     // display
     bool power = true;
-    bool flip = false;               // rotate the picture 180 degrees
+    int rotation = 0;                // picture turn, clockwise: 0/90/180/270 (S2: 0/180 only)
     int brightness = 200;            // manual level 1..255
     bool autoBright = true;
     int brightMin = 35, brightMax = 95;   // % for auto brightness: dark .. bright room
@@ -84,7 +93,7 @@ struct Settings {
         o["login"] = login;
         o["user"] = user;
         o["power"] = power;
-        o["flip"] = flip;
+        o["rotation"] = rotation;
         o["brightness"] = brightness;
         o["auto_bright"] = autoBright;
         o["bright_min"] = brightMin;
@@ -146,7 +155,13 @@ struct Settings {
         if (str(o, "user", user)) ch |= CH_ANY;
         if (secret(o, "pass", pass)) ch |= CH_NET;     // also the ArduinoOTA password
         if (flag(o, "power", power)) ch |= CH_LIGHT;
-        if (flag(o, "flip", flip)) ch |= CH_FLIP;
+        if (o["rotation"].is<int>() && validRotation(o["rotation"].as<int>())) {
+            rotation = o["rotation"].as<int>();
+            ch |= CH_FLIP;
+        } else if (o["flip"].is<bool>()) {                 // old 180-degree flag
+            rotation = o["flip"].as<bool>() ? 180 : 0;
+            ch |= CH_FLIP;
+        }
         if (num(o, "brightness", brightness, 1, 255)) ch |= CH_LIGHT;
         if (flag(o, "auto_bright", autoBright)) ch |= CH_LIGHT;
         if (num(o, "bright_min", brightMin, 1, 100)) ch |= CH_LIGHT;

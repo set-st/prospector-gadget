@@ -244,7 +244,7 @@ input[type=range]{accent-color:var(--acc);width:200px}
     <div>
       <div class="sec" id="d-bright"><div class="hd"><b>Яскравість</b><small>Підсвітка екрана.</small></div>
         <div class="row"><div class="l"><b>Екран увімкнено</b><small>Вимикає підсвітку. Дотик або помах руки вмикає знову.</small></div><div class="v"><label class="sw"><input type="checkbox" data-k="power"><span></span></label></div></div>
-        <div class="row"><div class="l"><b>Перевернути зображення</b><small>Поворот на 180°. Якщо екран повернутий не так, змініть цей перемикач.</small></div><div class="v"><label class="sw"><input type="checkbox" data-k="flip"><span></span></label></div></div>
+        <div class="row"><div class="l"><b>Поворот зображення</b><small>За годинниковою стрілкою. На CYD доступні 90° і 270° (портретна орієнтація), на S2 — 0° і 180°.</small></div><div class="v"><select data-k="rotation" data-num="1" id="rotSel"><option value="0">0°</option><option value="90">90°</option><option value="180">180°</option><option value="270">270°</option></select></div></div>
         <div class="row"><div class="l"><b>Автояскравість</b><small id="luxSrc">За датчиком освітленості.</small></div><div class="v"><label class="sw"><input type="checkbox" data-k="auto_bright"><span></span></label></div></div>
         <div class="row"><div class="l"><b>Яскравість у темряві</b><small>Авторежим, світло 0.</small></div><div class="v"><input type="range" data-k="bright_min" min="1" max="100"><span class="mono rv"></span><span class="unit">%</span></div></div>
         <div class="row"><div class="l"><b>Яскравість при світлі</b><small>Авторежим, світло ≥ 100.</small></div><div class="v"><input type="range" data-k="bright_max" min="1" max="100"><span class="mono rv"></span><span class="unit">%</span></div></div>
@@ -445,6 +445,7 @@ function applyBoard(st){
   document.title=cyd?'Prospector CYD':'Prospector';
   $('#screen').hidden=cyd;$('#noPv').hidden=!cyd;
   $('#luxSrc').textContent=st.has_apds?LUX_HELP_APDS:LUX_HELP_LDR;
+  $$('#rotSel option').forEach(o=>{o.disabled=!cyd&&(o.value==='90'||o.value==='270')});
   $('#buzzHelp').textContent=cyd?'Пасивний динамік на GPIO26 вбудований у плату. Пін зазвичай 26.':BUZZ_HELP_DEFAULT;
   $('#d-sensor').hidden=!st.has_apds;
   document.querySelector('a[data-to="d-sensor"]').hidden=!st.has_apds;

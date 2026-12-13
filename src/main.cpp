@@ -64,8 +64,12 @@ bool mapZoomed = false;          // map page shows the home area full screen
 bool wxDetail = false;           // weather page shows the detailed forecast
 unsigned long detailAt = 0;      // when the popup / detail view was opened
 #define DETAIL_MS 20000
-#define MAP_X0 ((SCREEN_W - MAP_UA_W) / 2)
+#define MAP_X0 ((canvas->width() - MAP_UA_W) / 2)
 #define MAP_Y0 34
+
+// Picture turns clockwise from the board's default orientation (cfg.rotation, degrees)
+int quarterTurns() { return (cfg.rotation / 90) & 3; }
+void applyRotation() { tft.setRotation((TFT_ROTATION + quarterTurns()) % 4); }
 
 bool apMode = false;
 bool apdsOk = false;
@@ -204,13 +208,13 @@ void setupDisplay() {
     tft.setSPISpeed(TFT_SPI_HZ);
     st7789vInit();
 #endif
-    tft.setRotation(cfg.flip ? (TFT_ROTATION + 2) % 4 : TFT_ROTATION);
+    applyRotation();
 #if DISPLAY_SELFTEST
     logln("[Selftest] red, green, blue");
     { uint16_t c[] = {0xF800, 0x07E0, 0x001F};
       for (auto x : c) { tft.fillScreen(x); delay(1500); } }
 #endif
-    tft.setRotation(cfg.flip ? (TFT_ROTATION + 2) % 4 : TFT_ROTATION);
+    applyRotation();
     tft.fillScreen(C_BLACK);
 
 #ifdef BOARD_CYD
@@ -672,7 +676,7 @@ void readProximity() {
 void tapAt(int x, int y) {
     if (!cfg.power) return setPower(true);   // tap wakes the screen
     if (x < TOUCH_EDGE) return nextPage(-1);
-    if (x >= SCREEN_W - TOUCH_EDGE) return nextPage(1);
+    if (x >= canvas->width() - TOUCH_EDGE) return nextPage(1);
     if (currentPage == PAGE_ALERTS && alerts.valid) {
         // whole country: tap zooms to the home area. Zoomed: tap a hromada for its card,
         // tap it again to close the card, tap outside Ukraine to zoom out.
@@ -695,9 +699,9 @@ void tapAt(int x, int y) {
     redrawNow = true;
 }
 
-// Maps a raw touch point to screen pixels (calibration in config.h) and handles flip.
+// Maps a raw touch point to screen pixels (calibration in config.h) and applies the picture turn.
 void tapFromRaw(uint16_t x, uint16_t y, const char* source) {
-    int w = SCREEN_W, h = SCREEN_H;
+    int w = SCREEN_W, h = SCREEN_H;   // the panel's default orientation, where calibration applies
 #ifdef BOARD_CYD
     long sxRaw = TOUCH_SWAP_XY ? y : x, syRaw = TOUCH_SWAP_XY ? x : y;
     int sx = (int)((sxRaw - TOUCH_RAW_MIN) * (w - 1) / (TOUCH_RAW_MAX - TOUCH_RAW_MIN));
@@ -709,7 +713,13 @@ void tapFromRaw(uint16_t x, uint16_t y, const char* source) {
 #endif
     if (TOUCH_INVERT_X) sx = w - 1 - sx;
     if (TOUCH_INVERT_Y) sy = h - 1 - sy;
-    if (cfg.flip) { sx = w - 1 - sx; sy = h - 1 - sy; }
+    // turn the point clockwise as the picture is turned: (x, y) -> (h - 1 - y, x), size h x w
+    for (int q = quarterTurns(); q > 0; q--) {
+        int nx = h - 1 - sy;
+        sy = sx;
+        sx = nx;
+        int t = w; w = h; h = t;
+    }
     logf("[Touch] %s raw x=%u y=%u -> screen %d,%d\n", source, x, y, sx, sy);
     tapAt(sx, sy);
 }
@@ -825,7 +835,7 @@ bool updateWeather() {
 // Called by the web admin after settings were saved
 void applySettings(uint32_t ch) {
     if (ch & CH_LIGHT) updateBacklight();
-    if (ch & CH_FLIP) tft.setRotation(cfg.flip ? (TFT_ROTATION + 2) % 4 : TFT_ROTATION);
+    if (ch & CH_FLIP) applyRotation();
     if (ch & CH_TIME) configTzTime(cfg.tz.c_str(), cfg.ntp.c_str(), "pool.ntp.org");
     if (ch & CH_HOME) {
         alerts.setHome(cfg.homeOblast.c_str(), cfg.homeHromada.c_str());
