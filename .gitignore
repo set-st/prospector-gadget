@@ -2,3 +2,4 @@
 include/secrets.h
 secrets.yaml
 tools/data/cache/
+dist/

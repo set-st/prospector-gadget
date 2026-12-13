@@ -1,0 +1,42 @@
+name: firmware
+
+# Compiles the Prospector firmware for the CYD board and the S2 board.
+# Binaries are NOT uploaded: this repository is public and the Wi-Fi/OTA passwords are
+# compiled into the image. Flashing stays manual (USB first, OTA afterwards).
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        env: [cyd, serial]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install PlatformIO
+        run: pip install platformio
+
+      - name: Write secrets.h
+        env:
+          WIFI_SSID: ${{ secrets.WIFI_SSID }}
+          WIFI_PASSWORD: ${{ secrets.WIFI_PASSWORD }}
+          OTA_PASSWORD: ${{ secrets.OTA_PASSWORD }}
+        run: python tools/write_secrets.py
+
+      - name: Build ${{ matrix.env }}
+        run: pio run -e ${{ matrix.env }}
