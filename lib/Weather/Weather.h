@@ -65,6 +65,9 @@ public:
     int humidity = 0, code = -1;
     bool day = true;
     struct { int code; float tmax, tmin; int pop; } days[DAYS] = {};
+    static const int HOURS = 6;   // every second hour of the next 12
+    struct { int hour, code, pop; float temp; bool day; } hours[HOURS] = {};
+    char sunrise[6] = "--:--", sunset[6] = "--:--";
     String name;                  // point name on airmon, empty for unnamed points
     int point = 0;                // point the data belongs to (0 = airmon's home point)
 
@@ -115,6 +118,18 @@ public:
             days[i].tmin = row[3] | NAN;
             days[i].pop = row[4] | -1;
             i++;
+        }
+        strlcpy(sunrise, doc["sr"] | "--:--", sizeof(sunrise));
+        strlcpy(sunset, doc["ss"] | "--:--", sizeof(sunset));
+        int hourIndex = 0;
+        for (JsonArray row : doc["hh"].as<JsonArray>()) {
+            if (hourIndex >= HOURS) break;
+            hours[hourIndex].hour = row[0] | -1;
+            hours[hourIndex].code = row[1] | -1;
+            hours[hourIndex].temp = row[2] | NAN;
+            hours[hourIndex].pop = row[3] | -1;
+            hours[hourIndex].day = (row[4] | 1) != 0;
+            hourIndex++;
         }
         point = pointId;
         valid = true;
