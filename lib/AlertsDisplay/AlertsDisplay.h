@@ -23,6 +23,9 @@ enum AlertLevel : uint8_t { ALERT_NONE = 0, ALERT_YELLOW = 1, ALERT_RED = 2 };
 #define C_RED     0xE800
 #define C_GREEN   0x04A0
 #define C_YELLOW  0xFE40
+#define C_YELLOW_BG C_YELLOW
+#define C_ON_YELLOW 0x18C3     // near-black ink, readable on C_YELLOW (~11:1)
+#define C_ON_YELLOW_DIM 0x49E0 // muted dark amber for secondary lines (~7:1)
 #define C_BLUE    0x32D3   // (51, 91, 156) like the old header title
 #define C_BORDER  0x18E3   // oblast borders and country outline
 #define C_NODATA  0x4A49   // Crimea, Sevastopol: not in the feed

@@ -291,7 +291,8 @@ input[type=range]{accent-color:var(--acc);width:200px}
         <div class="row"><div class="l"><b>Поріг спрацювання</b><small>Зараз датчик показує <b class="mono" id="proxNow">—</b>. Поріг має бути помітно вищим за значення без руки.</small></div><div class="v"><input type="range" data-k="wave_level" min="10" max="250"><span class="mono rv"></span></div></div>
       </div>
       <div class="sec" id="d-alarm"><div class="hd"><b>Тривога</b></div>
-        <div class="row"><div class="l"><b>Червоний фон при тривозі вдома</b><small>На сторінках «Годинник» і «Інфо».</small></div><div class="v"><label class="sw"><input type="checkbox" data-k="alarm_bg"><span></span></label></div></div>
+        <div class="row"><div class="l"><b>Кольоровий фон при тривозі чи загрозі вдома</b><small>Червоний — тривога, жовтий — загроза; на сторінках «Годинник» і «Інфо».</small></div><div class="v"><label class="sw"><input type="checkbox" data-k="alarm_bg"><span></span></label></div></div>
+        <div class="row"><div class="l"><b>Симуляція</b><small>Тимчасово вмикає жовтий фон загрози або червоний фон тривоги зі звуком на 60 с і переходить на «Годинник». Реальні тривоги не змінюються.</small></div><div class="v"><button class="btn" onclick="simulate('yellow')">Симулювати загрозу</button> <button class="btn" onclick="simulate('red')">Симулювати тривогу</button> <button class="btn" onclick="simulate('off')">Стоп</button></div></div>
       </div>
       <div class="sec" id="d-sound"><div class="hd"><b>Звук</b><small>Пасивний п'єзобазер на вільному GPIO, сигнал при зміні тривоги в домашній громаді. Активний бузер грає лише одним тоном.</small></div>
         <div class="row"><div class="l"><b>Пін бузера</b><small id="buzzHelp">−1 — немає. Вільні: 1–7, 11–14, 16–18, 21, 37, 40–44.</small></div><div class="v"><input type="number" data-k="buzzer_pin" min="-1" max="44"></div></div>
@@ -639,6 +640,9 @@ async function refresh(){
 }
 function buzz(what){if(what!=='stop'&&S.buzzer_pin<0){toast('Спочатку вкажіть пін бузера',true);return}
   post('/api/buzzer',{play:what}).catch(e=>toast(e.message,true))}
+function simulate(level){post('/api/simulate',{level}).then(()=>{
+  toast(level==='off'?'Симуляцію вимкнено':(level==='yellow'?'Симуляція загрози (60 с)':'Симуляція тривоги (60 с)'));
+  refresh();shotSoon()}).catch(e=>toast(e.message,true))}
 function page(d){post('/api/page',{dir:d}).then(()=>{refresh();shotSoon()})}
 function toggleRotate(){save({auto_rotate:!ST.auto_rotate})}
 

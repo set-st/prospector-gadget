@@ -84,6 +84,11 @@ bool frameClear = true;                 // this frame was asked for by redrawNow
 bool forceAlerts = false;
 bool forceWeather = false;
 bool forceOutages = false;
+// Home alert simulation for testing the clock/info colour and sound from the web admin.
+// Overrides the displayed home level for 60 s; real alert data is never modified.
+int simLevel = 0;                 // 0 off, ALERT_YELLOW, ALERT_RED
+unsigned long simUntil = 0;
+constexpr unsigned long SIM_MS = 60000UL;
 int mapSel = -1;                 // hromada tapped on the map page
 bool mapZoomed = false;          // map page shows the home area full screen
 bool wxDetail = false;           // weather page shows the detailed forecast
@@ -167,7 +172,7 @@ void setPower(bool on) {
     updateBacklight();
 }
 
-bool alarmActive() { return alerts.homeAlarm; }
+
 
 bool timeValid() { return time(nullptr) > 1700000000; }
 
@@ -181,10 +186,11 @@ String timeString(const char* fmt) {
     return buf;
 }
 
+uint16_t gClearColor = C_BLACK;      // background of the current frame (red/yellow at home)
+inline bool onYellowBg() { return gClearColor == C_YELLOW_BG; }
 #if defined(BOARD_CYD) || defined(BOARD_CUSTOM)
 // Direct CYD/Custom drawing: each text is rendered into a RAM box pre-filled with the background,
 // then pushed to the panel in one write. With a PSRAM buffer (Custom) aaText writes into the canvas.
-uint16_t gClearColor = C_BLACK;      // background of the current frame (red during an alarm)
 bool gPreviewCapture = false;         // render into the admin preview canvas instead of the panel
 uint32_t gPageKey = 0;                // state the current page last drew (0 = must draw); see pageNeedsDraw()
 constexpr int TEXT_BOX_MAX_W = 320, TEXT_BOX_MAX_H = 80;
@@ -616,9 +622,15 @@ void render() {
     flushFrame();
     return;
 #endif
-    // Red background while there is an alarm at home (like the ESPHome version),
-    // except on the map page where red would hide the map.
-    bool red = cfg.alarmBg && alarmActive() && currentPage != PAGE_ALERTS && currentPage != PAGE_OUTAGES;
+    // Colour background while there is an alarm (red) or threat (yellow) at home,
+    // on the clock and info pages only (the map/weather/outages keep their own colours).
+    uint8_t homeLv = alerts.home >= 0 && alerts.home < MAP_UA_HROMADAS ? alerts.level[alerts.home] : 0;
+    if (simLevel) homeLv = (uint8_t)simLevel;   // admin test override
+    bool bgPage = currentPage == PAGE_CLOCK || currentPage == PAGE_INFO;
+    bool red = cfg.alarmBg && homeLv == ALERT_RED && bgPage;
+    bool yellow = cfg.alarmBg && homeLv == ALERT_YELLOW && bgPage;
+    uint16_t bgColor = red ? C_RED : (yellow ? C_YELLOW_BG : C_BLACK);
+    gClearColor = bgColor;
 #if defined(BOARD_CYD) || defined(BOARD_CUSTOM)
     // Full clear only on real layout transitions, NOT on every data poll / redrawNow:
     // filling the panel over SPI is the visible periodic flash.
@@ -626,14 +638,14 @@ void render() {
 #ifdef BOARD_CYD
     static int lastCalStep = CAL_IDLE;
 #endif
-    static bool lastRed = false, lastOverlay = false, lastZoomed = false;
-    gClearColor = red ? C_RED : C_BLACK;
+    static uint16_t lastBg = C_BLACK;
+    static bool lastOverlay = false, lastZoomed = false;
     bool overlay = millis() < tapZonesShowUntil;
     bool calChanged = false;
 #ifdef BOARD_CYD
     calChanged = calStep != lastCalStep;
 #endif
-    bool full = gPreviewCapture || currentPage != lastPage || red != lastRed || overlay != lastOverlay ||
+    bool full = gPreviewCapture || currentPage != lastPage || bgColor != lastBg || overlay != lastOverlay ||
                 canvas->width() != lastW || canvas->height() != lastH ||
                 calChanged ||
                 (currentPage == PAGE_ALERTS && mapZoomed != lastZoomed);
@@ -646,7 +658,7 @@ void render() {
         resetCydHeaderCache();
     }
     lastPage = currentPage;
-    lastRed = red;
+    lastBg = bgColor;
     lastOverlay = overlay;
     lastZoomed = mapZoomed;
     lastW = canvas->width();
@@ -655,7 +667,7 @@ void render() {
     lastCalStep = calStep;
 #endif
 #else
-    canvas->fillScreen(red ? C_RED : C_BLACK);
+    canvas->fillScreen(gClearColor);
 #endif
 #ifdef BOARD_CYD
     if (touchCalActive()) {
@@ -1097,6 +1109,22 @@ void playSignal(int what, int tune = -1) {
     else buzzer.play(THREAT_TUNE, cfg.buzzerVolume);
 }
 
+void simulateAlert(int level) {
+    if (level == 0) {
+        simLevel = 0;
+        simUntil = 0;
+        buzzer.stop();
+        logln("[Sim] off");
+    } else if (level == ALERT_YELLOW || level == ALERT_RED) {
+        simLevel = level;
+        simUntil = millis() + SIM_MS;
+        showPage(PAGE_CLOCK);                // make the colour change visible immediately
+        logf("[Sim] %s for %lu s\n", level == ALERT_RED ? "red" : "yellow", SIM_MS / 1000UL);
+        playSignal(level == ALERT_RED ? 0 : 2);
+    }
+    redrawNow = true;
+}
+
 // Quota block as a wall-clock epoch in RTC memory: survives reboots (and so does not cost requests),
 // cleared by a power cycle.
 RTC_NOINIT_ATTR uint32_t alertsBlockEpoch;
@@ -1231,6 +1259,12 @@ void loop() {
     static bool weatherOk = false;
     static bool first = true;
 
+    if (simLevel && (long)(millis() - simUntil) >= 0) {
+        simLevel = 0;
+        simUntil = 0;
+        logln("[Sim] expired");
+        redrawNow = true;
+    }
     buzzer.update();
     STEP(10); webServer->handleClient();
     STEP(11); handleTouch();

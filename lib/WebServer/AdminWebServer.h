@@ -53,6 +53,9 @@ extern void touchCalFillStatus(JsonDocument& d);
 #endif
 extern void playSignal(int what, int tune);
 extern Buzzer buzzer;
+extern int simLevel;
+extern unsigned long simUntil;
+extern void simulateAlert(int level);
 
 static WebServer* gWebServer = nullptr;
 
@@ -75,6 +78,24 @@ public:
         s.on("/api/page/prev", HTTP_POST, [] { if (guard()) { nextPage(-1); sendPage(); } });
         s.on("/api/screen", HTTP_GET, handleScreen);
         // {"play": "alarm" | "clear" | "threat" | "stop", "tune": n}
+        // {"level": "yellow" | "red" | "off"} -> temporary test of the home alert state (60 s)
+        s.on("/api/simulate", HTTP_POST, [] {
+            if (!guard()) return;
+            JsonDocument in;
+            if (deserializeJson(in, gWebServer->arg("plain"))) {
+                gWebServer->send(400, "application/json", "{\"ok\":false}");
+                return;
+            }
+            String level = in["level"] | "off";
+            if (level == "off" || level == "stop") simulateAlert(0);
+            else if (level == "yellow" || level == "threat") simulateAlert(1);
+            else if (level == "red" || level == "alarm") simulateAlert(2);
+            else {
+                gWebServer->send(400, "application/json", "{\"ok\":false}");
+                return;
+            }
+            sendOk();
+        });
         s.on("/api/buzzer", HTTP_POST, [] {
             if (!guard()) return;
             JsonDocument in;
@@ -262,6 +283,8 @@ private:
         a["age"] = alerts.valid ? (long)((millis() - alerts.updatedAt) / 1000) : -1;
         a["http"] = alerts.lastHttpCode;
         a["home_alarm"] = alerts.homeAlarm;
+        a["sim_level"] = simLevel;
+        a["sim_left"] = simLevel ? (long)(simUntil - millis()) / 1000 : 0;
         a["home"] = alerts.home;
         a["home_level"] = alerts.home >= 0 ? alerts.level[alerts.home] : 0;
         int red = 0, yellow = 0;

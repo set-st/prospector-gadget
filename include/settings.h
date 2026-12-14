@@ -61,7 +61,7 @@ struct Settings {
     bool autoRotate = true;          // off: stay on defaultPage (manual flips return to it after its time)
     int defaultPage = 0;
     int pages = 0x1F;                // bit per page: clock, info, alerts, weather, outages
-    bool alarmBg = true;             // red background on home alarm
+    bool alarmBg = true;             // red/yellow background on home alarm/threat
     bool wave = true;                // hand wave over the proximity sensor -> next page
     int waveLevel = 80;              // proximity reading (0..255) that counts as a hand
     // alerts

@@ -78,12 +78,15 @@ static void clearLineCyd(int x, int y, int w, const AAFont& f) {
 
 void drawInfoPortrait() {
     int w = canvas->width();
+    uint16_t accent = onYellowBg() ? C_ON_YELLOW : C_BLUE;
+    uint16_t fg = onYellowBg() ? C_ON_YELLOW : C_WHITE;
+    uint16_t dim = onYellowBg() ? C_ON_YELLOW_DIM : C_GRAY;
     clearLineCyd(16, 48, w - 32, roboto_bold_20);
-    text(timeString("%H:%M:%S"), 16, 48, roboto_bold_20, C_BLUE);
+    text(timeString("%H:%M:%S"), 16, 48, roboto_bold_20, accent);
     const int step = 46;
     int y = 92;
     clearLineCyd(16, y, w - 32, roboto_25);
-    text("Світло: " + (isnan(ambientLight) ? String("--") : String((int)ambientLight)), 16, y, roboto_25, C_WHITE);
+    text("Світло: " + (isnan(ambientLight) ? String("--") : String((int)ambientLight)), 16, y, roboto_25, fg);
     y += step;
     clearLineCyd(16, y, w - 32, roboto_25);
 #ifdef BOARD_CUSTOM
@@ -93,18 +96,18 @@ void drawInfoPortrait() {
 #else
     String sensorLine = "LDR: " + (ldrRaw >= 0 ? String(ldrRaw) : String("--"));
 #endif
-    text(sensorLine, 16, y, roboto_25, C_WHITE);
+    text(sensorLine, 16, y, roboto_25, fg);
     y += step;
     clearLineCyd(16, y, w - 32, roboto_25);
-    text("Wi-Fi: " + String(WiFi.RSSI()) + " dBm", 16, y, roboto_25, C_WHITE);
+    text("Wi-Fi: " + String(WiFi.RSSI()) + " dBm", 16, y, roboto_25, fg);
     y += step;
     clearLineCyd(16, y, w - 32, roboto_25);
     String ip = apMode ? "AP " + WiFi.softAPIP().toString() : WiFi.localIP().toString();
-    text("IP: " + ip, 16, y, roboto_25, C_WHITE);
+    text("IP: " + ip, 16, y, roboto_25, fg);
     y += step;
     clearLineCyd(16, y, w - 32, roboto_14);
     String age = alerts.valid ? String((millis() - alerts.updatedAt) / 1000) + " с тому" : String("ще немає");
-    text("Тривоги оновлено: " + age, 16, y, roboto_14, C_GRAY);
+    text("Тривоги оновлено: " + age, 16, y, roboto_14, dim);
 }
 
 void drawOutagesPortrait() {

@@ -11,35 +11,42 @@ void resetCydHeaderCache() { gHeaderKey = 0; }
 void drawHeader(const char* title) {
     int w = canvas->width();
     // status dots, top left: Wi-Fi, alerts feed, outages feed
+    uint16_t green = onYellowBg() ? 0x0320 : C_GREEN;
+    uint16_t red = onYellowBg() ? 0x8000 : C_RED;
     uint16_t dots[] = {
-        (uint16_t)(WiFi.status() == WL_CONNECTED ? C_GREEN : C_RED),
-        (uint16_t)(alerts.valid && millis() - alerts.updatedAt < 3000UL * cfg.alertsInterval ? C_GREEN : C_RED),
-        (uint16_t)(outages.valid && millis() - outages.updatedAt < 3000UL * cfg.outagesInterval ? C_GREEN : C_RED)};
+        (uint16_t)(WiFi.status() == WL_CONNECTED ? green : red),
+        (uint16_t)(alerts.valid && millis() - alerts.updatedAt < 3000UL * cfg.alertsInterval ? green : red),
+        (uint16_t)(outages.valid && millis() - outages.updatedAt < 3000UL * cfg.outagesInterval ? green : red)};
     uint32_t key = 2166136261u;
     for (const char* p = title; p && *p; p++) key = hashMix(key, (uint8_t)*p);
     key = hashMix(key, (uint32_t)w);
     for (uint16_t d : dots) key = hashMix(key, d);
     if (key == gHeaderKey) return;
     gHeaderKey = key;
-    text(title, w - 16, 26, roboto_bold_20, C_BLUE, RIGHT);
+    text(title, w - 16, 26, roboto_bold_20, onYellowBg() ? C_ON_YELLOW : C_BLUE, RIGHT);
     // kept clear of the panel's rounded corners (~20 px radius)
     for (int i = 0; i < 3; i++) canvas->fillCircle(28 + i * 10, 16, 3, dots[i]);
 }
 
 void drawClockPage() {
     int w = canvas->width(), h = canvas->height();
-    text(timeString("%H:%M:%S"), w / 2, h / 2 + 18, roboto_60, C_WHITE, CENTER);
-    text(timeString("%d.%m.%Y"), w / 2, h / 2 + 52, roboto_25, C_GRAY, CENTER);
+    uint16_t fg = onYellowBg() ? C_ON_YELLOW : C_WHITE;
+    uint16_t dim = onYellowBg() ? C_ON_YELLOW_DIM : C_GRAY;
+    text(timeString("%H:%M:%S"), w / 2, h / 2 + 18, roboto_60, fg, CENTER);
+    text(timeString("%d.%m.%Y"), w / 2, h / 2 + 52, roboto_25, dim, CENTER);
 }
 
 void drawInfoPage() {
     if (canvas->height() > canvas->width()) return drawInfoPortrait();
     const int left = 16, step = 36, w = canvas->width();
+    uint16_t accent = onYellowBg() ? C_ON_YELLOW : C_BLUE;
+    uint16_t fg = onYellowBg() ? C_ON_YELLOW : C_WHITE;
+    uint16_t dim = onYellowBg() ? C_ON_YELLOW_DIM : C_GRAY;
     clearLineCyd(left, 46, w - left - 16, roboto_bold_20);
-    text(timeString("%H:%M:%S"), left, 46, roboto_bold_20, C_BLUE);
+    text(timeString("%H:%M:%S"), left, 46, roboto_bold_20, accent);
     int y = 84;
     clearLineCyd(left, y, w - left - 16, roboto_25);
-    text("Світло: " + (isnan(ambientLight) ? String("--") : String((int)ambientLight)), left, y, roboto_25, C_WHITE);
+    text("Світло: " + (isnan(ambientLight) ? String("--") : String((int)ambientLight)), left, y, roboto_25, fg);
     y += step;
     clearLineCyd(left, y, w - left - 16, roboto_25);
 #ifdef BOARD_CUSTOM
@@ -49,18 +56,18 @@ void drawInfoPage() {
 #else
     String sensorLine = "LDR: " + (ldrRaw >= 0 ? String(ldrRaw) : String("--"));
 #endif
-    text(sensorLine, left, y, roboto_25, C_WHITE);
+    text(sensorLine, left, y, roboto_25, fg);
     y += step;
     clearLineCyd(left, y, w - left - 16, roboto_25);
-    text("Wi-Fi: " + String(WiFi.RSSI()) + " dBm", left, y, roboto_25, C_WHITE);
+    text("Wi-Fi: " + String(WiFi.RSSI()) + " dBm", left, y, roboto_25, fg);
     y += step;
     clearLineCyd(left, y, w - left - 16, roboto_25);
     String ip = apMode ? "AP " + WiFi.softAPIP().toString() : WiFi.localIP().toString();
-    text("IP: " + ip, left, y, roboto_25, C_WHITE);
+    text("IP: " + ip, left, y, roboto_25, fg);
     y += step;
     clearLineCyd(left, y, w - left - 16, roboto_14);
     String age = alerts.valid ? String((millis() - alerts.updatedAt) / 1000) + " с тому" : String("ще немає");
-    text("Тривоги оновлено: " + age, left, y, roboto_14, C_GRAY);
+    text("Тривоги оновлено: " + age, left, y, roboto_14, dim);
 }
 
 void drawAlertsPage() {

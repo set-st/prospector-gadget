@@ -4,34 +4,42 @@
 #include "layout_home_status.h"
 void drawHeader(const char* title) {
     int w = canvas->width();
-    text(title, w - 24, 26, roboto_bold_20, C_BLUE, RIGHT);
+    uint16_t fg = onYellowBg() ? C_ON_YELLOW : C_BLUE;
+    text(title, w - 24, 26, roboto_bold_20, fg, RIGHT);
 
     // status dots, top left: Wi-Fi, alerts feed, outages feed
+    uint16_t green = onYellowBg() ? 0x0320 : C_GREEN;
+    uint16_t red = onYellowBg() ? 0x8000 : C_RED;
     uint16_t dots[] = {
-        (uint16_t)(WiFi.status() == WL_CONNECTED ? C_GREEN : C_RED),
-        (uint16_t)(alerts.valid && millis() - alerts.updatedAt < 3000UL * cfg.alertsInterval ? C_GREEN : C_RED),
-        (uint16_t)(outages.valid && millis() - outages.updatedAt < 3000UL * cfg.outagesInterval ? C_GREEN : C_RED)};
+        (uint16_t)(WiFi.status() == WL_CONNECTED ? green : red),
+        (uint16_t)(alerts.valid && millis() - alerts.updatedAt < 3000UL * cfg.alertsInterval ? green : red),
+        (uint16_t)(outages.valid && millis() - outages.updatedAt < 3000UL * cfg.outagesInterval ? green : red)};
     // kept clear of the panel's rounded corners (~20 px radius)
     for (int i = 0; i < 3; i++) canvas->fillCircle(28 + i * 10, 16, 3, dots[i]);
 }
 
 void drawClockPage() {
     int w = canvas->width(), h = canvas->height();
-    text(timeString("%H:%M:%S"), w / 2, h / 2 + 18, roboto_60, C_WHITE, CENTER);
-    text(timeString("%d.%m.%Y"), w / 2, h / 2 + 52, roboto_25, C_GRAY, CENTER);
+    uint16_t fg = onYellowBg() ? C_ON_YELLOW : C_WHITE;
+    uint16_t dim = onYellowBg() ? C_ON_YELLOW_DIM : C_GRAY;
+    text(timeString("%H:%M:%S"), w / 2, h / 2 + 18, roboto_60, fg, CENTER);
+    text(timeString("%d.%m.%Y"), w / 2, h / 2 + 52, roboto_25, dim, CENTER);
 }
 
 void drawInfoPage() {
-    text(timeString("%H:%M:%S"), 15, 44, roboto_bold_20, C_BLUE);
+    uint16_t accent = onYellowBg() ? C_ON_YELLOW : C_BLUE;
+    uint16_t fg = onYellowBg() ? C_ON_YELLOW : C_WHITE;
+    uint16_t dim = onYellowBg() ? C_ON_YELLOW_DIM : C_GRAY;
+    text(timeString("%H:%M:%S"), 15, 44, roboto_bold_20, accent);
     text("Світло: " + (isnan(ambientLight) ? String("--") : String((int)ambientLight)),
-         15, 80, roboto_25, C_WHITE);
-    text("Близькість: " + (isnan(proximity) ? String("--") : String((int)proximity)),
-         15, 112, roboto_25, C_WHITE);
-    text("Wi-Fi: " + String(WiFi.RSSI()) + " dBm", 15, 144, roboto_25, C_WHITE);
+         15, 80, roboto_25, fg);
+    text("Близкість: " + (isnan(proximity) ? String("--") : String((int)proximity)),
+         15, 112, roboto_25, fg);
+    text("Wi-Fi: " + String(WiFi.RSSI()) + " dBm", 15, 144, roboto_25, fg);
     String ip = apMode ? "AP " + WiFi.softAPIP().toString() : WiFi.localIP().toString();
-    text("IP: " + ip, 15, 176, roboto_25, C_WHITE);
+    text("IP: " + ip, 15, 176, roboto_25, fg);
     String age = alerts.valid ? String((millis() - alerts.updatedAt) / 1000) + " с тому" : String("ще немає");
-    text("Тривоги оновлено: " + age, 15, 204, roboto_14, C_GRAY);
+    text("Тривоги оновлено: " + age, 15, 204, roboto_14, dim);
 }
 
 void drawAlertsPage() {
