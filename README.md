@@ -67,6 +67,20 @@ CYD (на основі адмінського прев'ю 160×120, збільш
 - DHCP за замовчуванням, ім'я в мережі `prospector-cyd` (S2 — `prospector`);
 - немає кадрового буфера: сторінки малюються напряму в панель, з кешуванням і строковим буфером для карти; повний `fillScreen` робиться лише при зміні сторінки/фону/повороту.
 
+## Корпус і 3D-друк
+
+У каталозі [`models/`](models/) лежать STL-моделі корпусу (одиниці — міліметри):
+
+| Файл | Призначення |
+|---|---|
+| [`models/body.stl`](models/body.stl) | корпус S2-варіанта |
+| [`models/wemos_s2_mount.stl`](models/wemos_s2_mount.stl) | кріплення Wemos S2 Mini |
+| [`models/body_esp32.stl`](models/body_esp32.stl) | корпус ESP32-варіанта |
+| [`models/esp_mount.stl`](models/esp_mount.stl) | кріплення ESP32 |
+| [`models/screen_frame.stl`](models/screen_frame.stl) | рамка екрана |
+| [`models/transparent_window.stl`](models/transparent_window.stl) | прозоре вікно |
+| [`models/back_adapter.stl`](models/back_adapter.stl) | задній адаптер |
+
 ## Таблиця розділів
 
 `partitions_max.csv`: 4 МБ flash, два OTA-слоти по ~1,94 МБ, NVS на 0x9000, без SPIFFS. Таблицю можна змінити лише через USB. Кнопка «Режим прошивки по USB» в адмінці перезавантажує плату в завантажувач ROM, після чого прошивають усе разом:
