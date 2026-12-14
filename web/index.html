@@ -58,7 +58,7 @@ input[type=range]{accent-color:var(--acc);width:200px}
 .ib{width:32px;height:32px;padding:0;justify-content:center}
 .ib.on{color:var(--acc);border-color:var(--acc)}
 [hidden]{display:none!important}
-.screen{display:flex;justify-content:center;background:#0c0c0b;border-radius:10px;padding:18px}
+.screen{display:flex;flex-direction:column;align-items:center;gap:8px;background:#0c0c0b;border-radius:10px;padding:18px}
 .screen canvas{cursor:pointer;width:100%;max-width:560px;aspect-ratio:280/240;border-radius:7.2%/8.4%;image-rendering:pixelated;background:#000;box-shadow:0 0 0 6px #1d1d1c,0 0 0 7px #2c2b28}
 .screen canvas.off{opacity:.25}
 .bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 2px 2px}
@@ -159,7 +159,7 @@ input[type=range]{accent-color:var(--acc);width:200px}
 <!-- ============ DASHBOARD ============ -->
 <section class="view" id="v-dashboard">
   <div class="card pad">
-    <div class="screen"><canvas id="screen" width="280" height="240"></canvas><p class="s" id="noPv" hidden style="text-align:center;align-self:center">Попередній перегляд недоступний: у цій платі немає кадрового буфера.</p></div>
+    <div class="screen"><canvas id="screen" width="280" height="240"></canvas><p class="s" id="noPv" hidden style="text-align:center;align-self:center">Попередній перегляд недоступний: у цій платі немає кадрового буфера.</p><p class="s" id="pvNote" hidden style="text-align:center;margin:0;color:var(--dim);font-size:12px">CYD: кадрового буфера немає, тому превʼю генерується у 160×120 і масштабується до 320×240.</p></div>
     <div class="bar">
       <label class="sw" title="Екран увімкнено"><input type="checkbox" id="dPower"><span></span></label><span class="lbl">Екран</span>
       <div class="grow"><span class="lbl">Яскравість</span><input type="range" id="dBright" min="1" max="255"><span class="mono" id="dBrightV" style="width:28px">—</span></div>
@@ -633,7 +633,7 @@ function applyBoard(st){
   const cyd=st.board==='cyd';
   $('#brandName').textContent=cyd?'Prospector CYD':'Prospector';
   document.title=cyd?'Prospector CYD':'Prospector';
-  $('#screen').hidden=false;$('#noPv').hidden=true;$('#screen').style.aspectRatio=cyd?'320/240':'280/240';
+  $('#screen').hidden=false;$('#noPv').hidden=true;$('#pvNote').hidden=!cyd;$('#screen').style.aspectRatio=cyd?'320/240':'280/240';
   $('#luxSrc').textContent=st.has_apds?LUX_HELP_APDS:LUX_HELP_LDR;
   $$('#rotSel option').forEach(o=>{o.disabled=!cyd&&(o.value==='90'||o.value==='270')});
   $('#tcRow').hidden=!cyd;
