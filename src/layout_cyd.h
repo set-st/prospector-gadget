@@ -75,8 +75,8 @@ void drawAlertsPage() {
     }
     bool blink = (millis() / 1000) & 1;
     if (mapSel < 0) canvas->fillRect(22, 170, w - 44, 62, gClearColor);
-    if (mapZoomed) alerts.drawZoom(*canvas, mapSel, cfg.homeColor565(), blink);
-    else alerts.drawMap(*canvas, MAP_X0, MAP_Y0, mapSel, cfg.homeColor565(), blink);
+    if (mapZoomed) alerts.drawZoom(*canvas, mapSel, cfg.homeColor565(), blink, cfg.showHromadas);
+    else alerts.drawMap(*canvas, MAP_X0, MAP_Y0, mapSel, cfg.homeColor565(), blink, cfg.showHromadas);
     if (mapSel < 0) {
         if (mapZoomed) return;
         // the card lives below the map: clear it, the map does not cover those rows

@@ -26,6 +26,7 @@ static bool mapNeedsDraw() {
     key = hashMix(key, (uint32_t)cfg.homeColor565());
     key = hashMix(key, (uint32_t)(mapSel + 1));
     key = hashMix(key, mapZoomed ? 1u : 0u);
+    key = hashMix(key, cfg.showHromadas ? 1u : 0u);
     key = hashMix(key, blinkOn ? 1u : 0u);
     if (mapSel >= 0) {
         key = hashMix(key, (uint32_t)(time(nullptr) / 60));   // card duration
@@ -205,8 +206,8 @@ void drawAlertsPortrait() {
     const int mapH = max(1, (int)w * MAP_UA_H / MAP_UA_W);
     const int cardTop = MAP_Y0 + mapH + 12;
     if (mapSel < 0) canvas->fillRect(12, cardTop, w - 24, 62, gClearColor);
-    if (mapZoomed) alerts.drawZoom(*canvas, mapSel, cfg.homeColor565(), blink);
-    else alerts.drawMapFit(*canvas, 0, MAP_Y0, w, mapH, mapSel, cfg.homeColor565(), blink);
+    if (mapZoomed) alerts.drawZoom(*canvas, mapSel, cfg.homeColor565(), blink, cfg.showHromadas);
+    else alerts.drawMapFit(*canvas, 0, MAP_Y0, w, mapH, mapSel, cfg.homeColor565(), blink, cfg.showHromadas);
     if (mapSel < 0) {
         if (mapZoomed) return;
         // the card lives below the map: clear it, the map does not cover those rows

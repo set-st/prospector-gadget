@@ -70,6 +70,7 @@ struct Settings {
     int alertsInterval = ALERTS_INTERVAL_MS / 1000;
     String homeOblast = HOME_OBLAST, homeHromada = HOME_HROMADA;
     bool mapZoom = false;            // alerts page opens zoomed to the home area
+    bool showHromadas = false;       // false: oblast-level map + home hromada; true: all hromadas
     String homeColor = "#2f8cff";    // home hromada on the map (blinks with the alert colour)
     // outages (airmon aggregator)
     String outagesUrl = OUTAGES_API_URL;
@@ -133,6 +134,7 @@ struct Settings {
         o["home_hromada"] = homeHromada;
         o["home_color"] = homeColor;
         o["map_zoom"] = mapZoom;
+        o["show_hromadas"] = showHromadas;
         if (touchCalValid) {
             JsonArray tc = o["touch_cal"].to<JsonArray>();
             for (double v : touchCal) tc.add(v);
@@ -228,6 +230,7 @@ struct Settings {
         if (str(o, "home_oblast", homeOblast)) ch |= CH_HOME;
         if (str(o, "home_hromada", homeHromada)) ch |= CH_HOME;
         if (flag(o, "map_zoom", mapZoom)) ch |= CH_ANY;
+        if (flag(o, "show_hromadas", showHromadas)) ch |= CH_ANY;
         if (o["touch_cal"].is<JsonArrayConst>() && o["touch_cal"].as<JsonArrayConst>().size() == 6) {
             JsonArrayConst tc = o["touch_cal"];
             for (int i = 0; i < 6; i++) touchCal[i] = tc[i] | 0.0;

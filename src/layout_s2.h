@@ -43,8 +43,8 @@ void drawAlertsPage() {
         return;
     }
     bool blink = (millis() / 1000) & 1;
-    if (mapZoomed) alerts.drawZoom(*canvas, mapSel, cfg.homeColor565(), blink);
-    else alerts.drawMap(*canvas, MAP_X0, MAP_Y0, mapSel, cfg.homeColor565(), blink);
+    if (mapZoomed) alerts.drawZoom(*canvas, mapSel, cfg.homeColor565(), blink, cfg.showHromadas);
+    else alerts.drawMap(*canvas, MAP_X0, MAP_Y0, mapSel, cfg.homeColor565(), blink, cfg.showHromadas);
     if (mapSel < 0) {
         if (mapZoomed) return;
         drawHomeRegionStatus(MAP_X0, MAP_Y0);

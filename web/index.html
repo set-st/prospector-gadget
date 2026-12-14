@@ -85,6 +85,8 @@ input[type=range]{accent-color:var(--acc);width:200px}
 .tip{position:absolute;pointer-events:none;background:#000d;border:1px solid var(--border);border-radius:8px;padding:5px 9px;font-size:12px;display:none;white-space:nowrap;z-index:3}
 .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--dim);padding:0 12px 12px}
 .legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.map-toggle{display:inline-flex;align-items:center;gap:6px;margin-left:auto;color:var(--fg);cursor:pointer;user-select:none}
+.map-toggle input{accent-color:var(--acc);margin:0}
 .pick{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-top:1px solid var(--brd2);min-height:50px}
 .list{padding:4px 16px 12px;font-size:13px}
 .list div{display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid var(--brd2)}
@@ -188,7 +190,7 @@ input[type=range]{accent-color:var(--acc);width:200px}
 <section class="view" id="v-alerts">
   <div class="card">
     <div class="mapbox"><canvas id="map"></canvas><div class="tip" id="tip"></div></div>
-    <div class="legend"><span><i style="background:#009400"></i>Спокій</span><span><i style="background:#ffc800"></i>Загроза</span><span><i style="background:#e80000"></i>Тривога</span><span><i style="background:#4a4a4a"></i>Немає даних</span><span><i id="homeSw" style="background:#2f8cff"></i>Домашня громада</span></div>
+    <div class="legend"><span><i style="background:#009400"></i>Спокій</span><span><i style="background:#ffc800"></i>Загроза</span><span><i style="background:#e80000"></i>Тривога</span><span><i style="background:#4a4a4a"></i>Немає даних</span><span><i id="homeSw" style="background:#2f8cff"></i>Домашня громада</span><label class="map-toggle" title="Показати всі громади; інакше — райони та домашня громада"><input type="checkbox" id="mapHromadas"><span>Громади</span></label></div>
     <div class="pick" id="pick"><span class="lbl">Наведіть на громаду, клацніть — щоб вибрати її домашньою.</span></div>
   </div>
   <div class="split">
@@ -205,6 +207,7 @@ input[type=range]{accent-color:var(--acc);width:200px}
       <div class="sec" id="a-home"><div class="hd"><b>Домашня громада</b><small>Тривога тут фарбує годинник і інфо у червоне.</small></div>
         <div class="row"><div class="l"><b>Область</b></div><div class="v"><select id="hOblast"></select></div></div>
         <div class="row"><div class="l"><b>Громада</b></div><div class="v"><select id="hHromada"></select></div></div>
+        <div class="row"><div class="l"><b>Показувати всі громади на карті</b><small>Вимкнено — карта фарбує райони, а з громад видно лише домашню; увімкнено — всі громади.</small></div><div class="v"><label class="sw"><input type="checkbox" data-k="show_hromadas"><span></span></label></div></div>
         <div class="row"><div class="l"><b>Карта на екрані — одразу домашня зона</b><small>Інакше вся країна; дотик до карти перемикає вигляд.</small></div><div class="v"><label class="sw"><input type="checkbox" data-k="map_zoom"><span></span></label></div></div>
         <div class="row"><div class="l"><b>Колір на карті</b><small>Під час тривоги чи загрози громада блимає цим кольором і кольором тривоги.</small></div><div class="v"><input type="color" data-k="home_color" style="width:48px;height:30px;padding:0 2px;background:var(--bg);border:1px solid var(--border);border-radius:8px"></div></div>
       </div>
@@ -486,7 +489,7 @@ function fillSettings(){
   $$('#pageRows .ptime').forEach((c,i)=>{if(document.activeElement!==c)c.value=(S.page_time||[])[i]??''});
   const tz=TZ.findIndex(t=>t[1]===S.tz);$('#tzSel').value=tz<0?'custom':tz;
   $('#mdnsName').textContent=S.hostname||'';
-  $('#homeSw').style.background=S.home_color||'#2f8cff';if(M)drawMap();
+  $('#homeSw').style.background=S.home_color||'#2f8cff';$('#mapHromadas').checked=!!S.show_hromadas;if(M)drawMap();
   fillHome();
   renderPageButtons();
   renderOutSelectors();
@@ -509,6 +512,7 @@ function bind(){
   $('#defPage').innerHTML=PAGES.map((p,i)=>`<option value="${i}">${p}</option>`).join('');
   $('#tzSel').innerHTML=TZ.map((t,i)=>`<option value="${i}">${t[0]}</option>`).join('')+'<option value="custom">Інший (рядок нижче)</option>';
   $('#tzSel').onchange=e=>{if(e.target.value!=='custom')save({tz:TZ[e.target.value][1]})};
+  $('#mapHromadas').onchange=e=>save({show_hromadas:e.target.checked});
   $$('.side a').forEach(a=>a.onclick=e=>{e.preventDefault();document.getElementById(a.dataset.to).scrollIntoView({behavior:'smooth'})});
   // dashboard controls
   $('#dPower').onchange=e=>save({power:e.target.checked});
@@ -698,7 +702,7 @@ async function loadMap(){
   const b=new Uint8Array(bin),pix=new Uint16Array(h.w*h.h);let p=0;
   for(let i=0;i+2<b.length;i+=3){const v=b[i]|b[i+1]<<8;pix.fill(v,p,p+b[i+2]);p+=b[i+2]}
   const nd=new Set(['UA-40','UA-43'].map(c=>h.oblasts.indexOf(c)));
-  M={w:h.w,h:h.h,pix,ob:h.oblasts,list:h.list,nd,cx:[],cy:[]};
+  M={w:h.w,h:h.h,pix,ob:h.oblasts,list:h.list,nd,cx:[],cy:[],raion:h.raion||[],raions:h.raions||[]};
   // centroid of every hromada for the home marker
   const sx=new Float64Array(h.list.length),sy=new Float64Array(h.list.length),n=new Uint32Array(h.list.length);
   for(let i=0;i<pix.length;i++){const v=pix[i];if(!v)continue;const k=(v&0xfff)-1;sx[k]+=i%h.w;sy[k]+=Math.floor(i/h.w);n[k]++}
@@ -706,13 +710,15 @@ async function loadMap(){
   fillOblasts();
 }
 let blink=false;setInterval(()=>{blink=!blink;if(view==='alerts'&&M&&ST.alerts&&ST.alerts.home>=0&&+(LVL[ST.alerts.home]||0))drawMap()},1000);
+function raionLvMap(){const o=new Uint8Array((M.raions&&M.raions.length)||256);for(let k=0;k<M.list.length;k++){const lv=+(LVL[k]||0);if(!lv)continue;const r=M.raion[k]||0;if(r<o.length&&lv>o[r])o[r]=lv}return o}
 function drawMap(){
-  if(!M)return;const homeIdx=ST.alerts?ST.alerts.home:-1,hc=(S.home_color||'#2f8cff').slice(1),homeRgb=[0,2,4].map(i=>parseInt(hc.substr(i,2),16));const S3=3,c=$('#map');c.width=M.w*S3;c.height=M.h*S3;
+  if(!M)return;const show=!!S.show_hromadas,homeIdx=ST.alerts?ST.alerts.home:-1,hc=(S.home_color||'#2f8cff').slice(1),homeRgb=[0,2,4].map(i=>parseInt(hc.substr(i,2),16));const S3=3,c=$('#map');c.width=M.w*S3;c.height=M.h*S3;
+  const rLv=show?null:raionLvMap(),homeLv=homeIdx>=0?+(LVL[homeIdx]||0):0;
   const off=new OffscreenCanvas(M.w,M.h),og=off.getContext('2d'),img=og.createImageData(M.w,M.h),d=img.data;
-  for(let i=0;i<M.pix.length;i++){const v=M.pix[i];if(!v)continue;const k=(v&0xfff)-1,lv=+(LVL[k]||0),nd=M.nd.has(M.list[k][0]);
+  for(let i=0;i<M.pix.length;i++){const v=M.pix[i];if(!v)continue;const k=(v&0xfff)-1,o=M.list[k][0],lv=show?+(LVL[k]||0):rLv[M.raion[k]||0],nd=M.nd.has(o);
     let c3=v&0x8000?[24,28,24]:nd?(v&0x4000?[50,50,50]:[74,74,74]):(v&0x4000?LINE[lv]:COL[lv]);
-    if(k===homeIdx&&!(v&0x8000)&&!(lv&&blink))c3=homeRgb;
-    if(k===hover&&!(v&0x8000))c3=c3.map(x=>Math.min(255,x+70));
+    if(k===homeIdx&&!(v&0x8000))c3=(homeLv&&blink)?COL[homeLv]:homeRgb;
+    if(show&&k===hover&&!(v&0x8000))c3=c3.map(x=>Math.min(255,x+70));
     d[i*4]=c3[0];d[i*4+1]=c3[1];d[i*4+2]=c3[2];d[i*4+3]=255}
   og.putImageData(img,0,0);const g=c.getContext('2d');g.imageSmoothingEnabled=false;g.drawImage(off,0,0,c.width,c.height);
   const home=ST.alerts?ST.alerts.home:-1;
@@ -725,12 +731,16 @@ const hName=k=>`${M.list[k][1]} · ${OBL[M.ob[M.list[k][0]]]||M.ob[M.list[k][0]]
 function bindMap(){
   const c=$('#map'),tip=$('#tip');
   c.onmousemove=e=>{if(!M)return;const k=mapAt(e);if(k!==hover){hover=k;drawMap()}
-    if(k<0){tip.style.display='none';return}const lv=+(LVL[k]||0);
-    tip.innerHTML=`${esc(hName(k))} <span class="tag ${'gyr'[lv]}">${LV[lv]}</span>`;tip.style.display='block';
+    if(k<0){tip.style.display='none';return}
+    if(!S.show_hromadas){const r=M.raion[k]||0,lv=raionLvMap()[r];tip.innerHTML=`${esc((M.raions||[])[r]||'Район')} · ${esc(OBL[M.list[k][0]]||'')} <span class="tag ${'gyr'[lv]}">${LV[lv]}</span>`}
+    else{const lv=+(LVL[k]||0);tip.innerHTML=`${esc(hName(k))} <span class="tag ${'gyr'[lv]}">${LV[lv]}</span>`}
+    tip.style.display='block';
     const br=c.parentNode.getBoundingClientRect();let x=e.clientX-br.left+14;if(x+tip.offsetWidth>br.width)x=e.clientX-br.left-tip.offsetWidth-14;
     tip.style.left=x+'px';tip.style.top=(e.clientY-br.top+14)+'px'};
   c.onmouseleave=()=>{tip.style.display='none';hover=-1;drawMap()};
-  c.onclick=e=>{const k=mapAt(e);if(k<0)return;const lv=+(LVL[k]||0);
+  c.onclick=e=>{const k=mapAt(e);if(k<0)return;
+    if(!S.show_hromadas){const r=M.raion[k]||0,lv=raionLvMap()[r];$('#pick').innerHTML=`<span><b>${esc((M.raions||[])[r]||'Район')}</b> <span class="lbl">${esc(OBL[M.list[k][0]]||'')}</span> <span class="tag ${'gyr'[lv]}">${LV[lv]}</span></span><span class="lbl">Увімкніть «Громади», щоб вибрати домашню</span>`;return}
+    const lv=+(LVL[k]||0);
     $('#pick').innerHTML=`<span><b>${esc(M.list[k][1])}</b> <span class="lbl">${esc(OBL[M.ob[M.list[k][0]]]||'')}</span> <span class="tag ${'gyr'[lv]}">${LV[lv]}</span></span>`+
       (k===ST.alerts.home?'<span class="lbl">домашня громада</span>':`<button class="btn pri" onclick="setHome(${k})">Зробити домашньою</button>`)};
 }

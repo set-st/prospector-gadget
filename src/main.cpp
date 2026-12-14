@@ -932,6 +932,7 @@ void tapPageDetail(int x, int y) {
             mapSel = -1;
         } else {
             int k = alerts.hromadaAtZoom(x, y);
+            if (!cfg.showHromadas && k != alerts.home) k = -1;
             if (k < 0 && mapSel < 0) mapZoomed = false;
             else mapSel = (k == mapSel) ? -1 : k;
             if (mapSel >= 0) logf("[Map] %s\n", MAP_UA_HROMADA[mapSel].name);

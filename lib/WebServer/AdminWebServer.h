@@ -539,6 +539,29 @@ private:
                 chunk = "";
             }
         }
+        chunk += "],\"raion\":[";
+        for (int i = 0; i < MAP_UA_HROMADAS; i++) {
+            if (i) chunk += ',';
+            chunk += MAP_UA_HROMADA[i].raion;
+            if (chunk.length() > 1400) {
+                s.sendContent(chunk);
+                chunk = "";
+            }
+        }
+        chunk += "],\"raions\":[";
+        for (int i = 0; i < MAP_UA_RAION_ROWS; i++) {
+            if (i) chunk += ',';
+            chunk += '"';
+            for (const char* p = MAP_UA_RAION[i].name; *p; p++) {
+                if (*p == '"' || *p == '\\') chunk += '\\';
+                chunk += *p;
+            }
+            chunk += '"';
+            if (chunk.length() > 1400) {
+                s.sendContent(chunk);
+                chunk = "";
+            }
+        }
         chunk += "]}";
         s.sendContent(chunk);
         s.sendContent("");

@@ -60,6 +60,15 @@ public:
         return mx;
     }
 
+    // Strongest alert level per raion (used for the default raion-level map).
+    void raionLevels(uint8_t* out) const {
+        memset(out, 0, MAP_UA_RAION_ROWS);
+        for (int i = 0; i < MAP_UA_HROMADAS; i++) {
+            uint8_t r = MAP_UA_HROMADA[i].raion;
+            if (r < MAP_UA_RAION_ROWS && level[i] > out[r]) out[r] = level[i];
+        }
+    }
+
     // Home hromada by oblast code + name (e.g. "UA-32", "Феодосіївська")
     void setHome(const char* oblastCode, const char* name) {
         int o = oblastIndex(oblastCode);
@@ -167,10 +176,13 @@ public:
     // Map with its top-left corner at (x0, y0)
     // sel = hromada to highlight (tapped), -1 = none
     // homeColor: fill of the home hromada; blink = show its alert colour instead (alternate each second)
-    void drawMap(Canvas& g, int x0, int y0, int sel = -1, uint16_t homeColor = C_BLUE, bool blink = false) const {
+    void drawMap(Canvas& g, int x0, int y0, int sel = -1, uint16_t homeColor = C_BLUE,
+                 bool blink = false, bool showHromadas = false) const {
         static const uint16_t fill[3] = {C_GREEN, C_YELLOW, C_RED};
         static const uint16_t line[3] = {0x0320, 0xB4A0, 0x9800};   // raion borders, darker
         int noData1 = oblastIndex("UA-40"), noData2 = oblastIndex("UA-43");
+        uint8_t rlv[MAP_UA_RAION_ROWS];
+        raionLevels(rlv);
 #if defined(BOARD_CYD) || defined(BOARD_CUSTOM)
         // CYD/custom direct: stage each map row in a small RAM buffer and push one row bitmap.
         // (10k individual drawFastHLine calls took ~300 ms and were visibly slow.)
@@ -187,12 +199,13 @@ public:
             if (v) {
                 int hi = (v & 0x0FFF) - 1;
                 int ob = MAP_UA_HROMADA[hi].oblast;
-                uint8_t lv = level[hi];
+                uint8_t lv = showHromadas ? level[hi] : rlv[MAP_UA_HROMADA[hi].raion];
                 bool nd = (ob == noData1 || ob == noData2);
                 if (v & 0x8000) c = C_BORDER;
                 else if (v & 0x4000) c = nd ? 0x31A6 : line[lv];
                 else c = nd ? C_NODATA : fill[lv];
-                if (hi == home && !(v & 0x8000) && !(blink && lv)) c = homeColor;
+                if (hi == home && !(v & 0x8000))
+                    c = (blink && level[hi]) ? fill[level[hi]] : homeColor;
                 if (hi == sel && !(v & 0x8000)) c = 0xFFFF;
             }
             while (n > 0) {
@@ -220,12 +233,13 @@ public:
             if (v) {
                 int hi = (v & 0x0FFF) - 1;
                 int ob = MAP_UA_HROMADA[hi].oblast;
-                uint8_t lv = level[hi];
+                uint8_t lv = showHromadas ? level[hi] : rlv[MAP_UA_HROMADA[hi].raion];
                 bool nd = (ob == noData1 || ob == noData2);
                 if (v & 0x8000) c = C_BORDER;
                 else if (v & 0x4000) c = nd ? 0x31A6 : line[lv];
                 else c = nd ? C_NODATA : fill[lv];
-                if (hi == home && !(v & 0x8000) && !(blink && lv)) c = homeColor;
+                if (hi == home && !(v & 0x8000))
+                    c = (blink && level[hi]) ? fill[level[hi]] : homeColor;
                 if (hi == sel && !(v & 0x8000)) c = 0xFFFF;
             }
             while (n > 0) {
@@ -252,11 +266,13 @@ public:
     // Scaled map for narrow screens (e.g. CYD portrait 240x160 from the 252x168 raster).
     // Only used for the unzoomed map: touch on that view only zooms the whole country.
     void drawMapFit(Canvas& g, int x0, int y0, int tw, int th, int sel = -1,
-                    uint16_t homeColor = C_BLUE, bool blink = false) const {
+                    uint16_t homeColor = C_BLUE, bool blink = false, bool showHromadas = false) const {
         if (tw <= 0 || th <= 0) return;
         static const uint16_t fill[3] = {C_GREEN, C_YELLOW, C_RED};
         static const uint16_t line[3] = {0x0320, 0xB4A0, 0x9800};
         int noData1 = oblastIndex("UA-40"), noData2 = oblastIndex("UA-43");
+        uint8_t rlv[MAP_UA_RAION_ROWS];
+        raionLevels(rlv);
         uint16_t* row = gMapRowBuf;
         int x = 0, y = 0, curTy = -1;
         auto flushRow = [&](int ty) {
@@ -269,12 +285,13 @@ public:
             if (v) {
                 int hi = (v & 0x0FFF) - 1;
                 int ob = MAP_UA_HROMADA[hi].oblast;
-                uint8_t lv = level[hi];
+                uint8_t lv = showHromadas ? level[hi] : rlv[MAP_UA_HROMADA[hi].raion];
                 bool nd = (ob == noData1 || ob == noData2);
                 if (v & 0x8000) c = C_BORDER;
                 else if (v & 0x4000) c = nd ? 0x31A6 : line[lv];
                 else c = nd ? C_NODATA : fill[lv];
-                if (hi == home && !(v & 0x8000) && !(blink && lv)) c = homeColor;
+                if (hi == home && !(v & 0x8000))
+                    c = (blink && level[hi]) ? fill[level[hi]] : homeColor;
                 if (hi == sel && !(v & 0x8000)) c = 0xFFFF;
             }
             while (n > 0) {
@@ -329,8 +346,10 @@ public:
         return (r << 11) | (g << 5) | b;
     }
 
-    void drawZoom(Canvas& g, int sel, uint16_t homeColor, bool blink) {
+    void drawZoom(Canvas& g, int sel, uint16_t homeColor, bool blink, bool showHromadas = false) {
         static const uint16_t fill[3] = {C_GREEN, C_YELLOW, C_RED};
+        uint8_t rlv[MAP_UA_RAION_ROWS];
+        raionLevels(rlv);
         const int cw = g.width(), ch = g.height();
         int cx = homePx >= 0 ? homePx * MAP_Z_SCALE + MAP_Z_SCALE / 2 : MAP_Z_W / 2;
         int cy = homePy >= 0 ? homePy * MAP_Z_SCALE + MAP_Z_SCALE / 2 : MAP_Z_H / 2;
@@ -352,13 +371,13 @@ public:
                 if (a >= b || !v) continue;
                 int hi = (v & 0x0FFF) - 1;
                 int ob = MAP_UA_HROMADA[hi].oblast;
-                uint8_t lv = level[hi];
+                uint8_t lv = showHromadas ? level[hi] : rlv[MAP_UA_HROMADA[hi].raion];
                 uint16_t c = (ob == noData1 || ob == noData2) ? C_NODATA : fill[lv];
-                if (hi == home && !(blink && lv)) c = homeColor;
+                if (hi == home) c = (blink && level[hi]) ? fill[level[hi]] : homeColor;
                 if (hi == sel) c = ((c >> 1) & 0x7BEF) + 0x7BEF;
                 if (v & 0x8000) c = C_BLACK;
                 else if (v & 0x4000) c = shade(c, 110);
-                else if (v & 0x2000) c = shade(c, 175);
+                else if (showHromadas && (v & 0x2000)) c = shade(c, 175);
                 for (int k = a - zoomX0; k < b - zoomX0; k++) row[k] = c;
             }
             blitRGB(g, 0, sy, row, cw, 1);
@@ -378,13 +397,13 @@ public:
                 if (a >= b || !v) continue;
                 int hi = (v & 0x0FFF) - 1;
                 int ob = MAP_UA_HROMADA[hi].oblast;
-                uint8_t lv = level[hi];
+                uint8_t lv = showHromadas ? level[hi] : rlv[MAP_UA_HROMADA[hi].raion];
                 uint16_t c = (ob == noData1 || ob == noData2) ? C_NODATA : fill[lv];
-                if (hi == home && !(blink && lv)) c = homeColor;
+                if (hi == home) c = (blink && level[hi]) ? fill[level[hi]] : homeColor;
                 if (hi == sel) c = ((c >> 1) & 0x7BEF) + 0x7BEF;               // tapped: half way to white
                 if (v & 0x8000) c = C_BLACK;                                    // oblast border
                 else if (v & 0x4000) c = shade(c, 110);                         // raion border
-                else if (v & 0x2000) c = shade(c, 175);                         // hromada border
+                else if (showHromadas && (v & 0x2000)) c = shade(c, 175);       // hromada border
                 fillRun(g, buf, cw, a - zoomX0, sy, b - a, c);
             }
         }
