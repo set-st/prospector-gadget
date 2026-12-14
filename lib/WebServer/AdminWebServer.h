@@ -38,6 +38,7 @@ extern void applySettings(uint32_t changed);
 extern void showTapZones(uint32_t ms);
 extern void tapAt(int x, int y);
 #ifdef BOARD_CYD
+extern bool captureCydPreview(uint16_t**, int*, int*);
 extern void touchCalStart();
 extern void touchCalCancel();
 extern bool touchCalApplyPending();
@@ -421,11 +422,27 @@ private:
         sendPage();
     }
 
-    // Frame buffer, run-length encoded: (uint16 count, uint16 RGB565) little endian
+    // Frame buffer, run-length encoded: (uint16 count, uint16 RGB565) little endian.
+    // CYD has no frame buffer: render a 160x120 RGB565 preview into a temporary buffer instead.
     static void handleScreen() {
         if (!guard()) return;
 #ifdef BOARD_CYD
-        return sendError(501, "no frame buffer on this board");
+        uint16_t* buf = nullptr;
+        int pw = 0, ph = 0;
+        if (!captureCydPreview(&buf, &pw, &ph) || !buf)
+            return sendError(503, "no memory for preview");
+        gWebServer->sendHeader("X-Width", String(pw));
+        gWebServer->sendHeader("X-Height", String(ph));
+        gWebServer->sendHeader("X-Screen-Width", String(canvas->width()));
+        gWebServer->sendHeader("X-Screen-Height", String(canvas->height()));
+        gWebServer->sendHeader("X-Format", "rgb565");
+        gWebServer->sendHeader("Cache-Control", "no-store");
+        size_t len = (size_t)pw * ph * sizeof(uint16_t);
+        gWebServer->setContentLength(len);
+        gWebServer->send(200, "application/octet-stream", "");
+        gWebServer->client().write((const uint8_t*)buf, len);
+        free(buf);
+        return;
 #else
         if (!canvas) return sendError(503, "no display");
         size_t px = canvas->width() * canvas->height();

@@ -46,6 +46,16 @@ public:
     static const int MAX_UNMATCHED = 8;
     String unmatchedNames[MAX_UNMATCHED];   // first few of them, for the web admin
 
+    // Strongest alert level in the home oblast (not just the home hromada).
+    uint8_t homeOblastLevel() const {
+        if (home < 0) return 0;
+        uint8_t o = MAP_UA_HROMADA[home].oblast;
+        uint8_t mx = 0;
+        for (int i = 0; i < MAP_UA_HROMADAS; i++)
+            if (MAP_UA_HROMADA[i].oblast == o && level[i] > mx) mx = level[i];
+        return mx;
+    }
+
     // Home hromada by oblast code + name (e.g. "UA-32", "Феодосіївська")
     void setHome(const char* oblastCode, const char* name) {
         int o = oblastIndex(oblastCode);
@@ -164,7 +174,7 @@ public:
         int x = 0, y = 0, curY = -1;
         auto flushRow = [&](int yy) {
             if (yy >= 0 && yy < MAP_UA_H)
-                g.drawRGBBitmap(x0, y0 + yy, row, MAP_UA_W, 1);
+                blitRGB(g, x0, y0 + yy, row, MAP_UA_W, 1);
         };
         for (int i = 0; i < MAP_UA_RLE_LEN; i += 3) {
             uint16_t v = MAP_UA_RLE[i] | (MAP_UA_RLE[i + 1] << 8);
@@ -246,7 +256,7 @@ public:
         uint16_t* row = gMapRowBuf;
         int x = 0, y = 0, curTy = -1;
         auto flushRow = [&](int ty) {
-            if (ty >= 0 && ty < th) g.drawRGBBitmap(x0, y0 + ty, row, tw, 1);
+            if (ty >= 0 && ty < th) blitRGB(g, x0, y0 + ty, row, tw, 1);
         };
         for (int i = 0; i < MAP_UA_RLE_LEN; i += 3) {
             uint16_t v = MAP_UA_RLE[i] | (MAP_UA_RLE[i + 1] << 8);
@@ -347,7 +357,7 @@ public:
                 else if (v & 0x2000) c = shade(c, 175);
                 for (int k = a - zoomX0; k < b - zoomX0; k++) row[k] = c;
             }
-            g.drawRGBBitmap(0, sy, row, cw, 1);
+            blitRGB(g, 0, sy, row, cw, 1);
         }
         return;
 #else

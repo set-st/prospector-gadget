@@ -1,6 +1,7 @@
 // Layout for the LOLIN S2 Mini (280x240, frame buffer). Pages draw into `canvas`.
 // Kept separate from layout_cyd.h on purpose: each board changes its own layout.
 #pragma once
+#include "layout_home_status.h"
 void drawHeader(const char* title) {
     int w = canvas->width();
     text(title, w - 24, 26, roboto_bold_20, C_BLUE, RIGHT);
@@ -46,6 +47,7 @@ void drawAlertsPage() {
     else alerts.drawMap(*canvas, MAP_X0, MAP_Y0, mapSel, cfg.homeColor565(), blink);
     if (mapSel < 0) {
         if (mapZoomed) return;
+        drawHomeRegionStatus(MAP_X0, MAP_Y0);
         alerts.drawLegend(*canvas, w / 2, 226);   // short + centred: bottom corners are rounded
         return;
     }

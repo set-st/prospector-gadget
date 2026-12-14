@@ -2,6 +2,7 @@
 // Coordinates come from the canvas size, not from the S2 design (280x240).
 // Portrait (240x320) is handled in layout_cyd_portrait.h.
 #pragma once
+#include "layout_home_status.h"
 #include "layout_cyd_portrait.h"
 
 static uint32_t gHeaderKey = 0;
@@ -73,6 +74,7 @@ void drawAlertsPage() {
         if (mapZoomed) return;
         // the card lives below the map: clear it, the map does not cover those rows
         canvas->fillRect(0, MAP_Y0 + MAP_UA_H, w, canvas->height() - (MAP_Y0 + MAP_UA_H), gClearColor);
+        drawHomeRegionStatus(MAP_X0, MAP_Y0);
         alerts.drawLegend(*canvas, w / 2, 226);
         return;
     }

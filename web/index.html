@@ -644,13 +644,26 @@ function applyBoard(st){
   $('#sProx').closest('.stat').hidden=!st.has_apds;
 }
 async function shot(){
-  if(shotBusy||view!=='dashboard'||document.hidden||ST?.board==='cyd')return;shotBusy=true;
+  if(shotBusy||view!=='dashboard'||document.hidden)return;shotBusy=true;
   try{const r=await api('/api/screen');const w=+r.headers.get('X-Width')||280,h=+r.headers.get('X-Height')||240;
-    const rl=new Uint16Array(await r.arrayBuffer());const c=$('#screen');c.width=w;c.height=h;const g=c.getContext('2d');
-    const img=g.createImageData(w,h),d=img.data;let p=0;
-    for(let i=0;i+1<rl.length;i+=2){const v=rl[i+1],R=v>>11&31,G=v>>5&63,B=v&31,r8=R<<3|R>>2,g8=G<<2|G>>4,b8=B<<3|B>>2;
-      for(let e=p+rl[i];p<e&&p<w*h;p++){d[p*4]=r8;d[p*4+1]=g8;d[p*4+2]=b8;d[p*4+3]=255}}
-    g.putImageData(img,0,0)}catch(e){}
+    const sw=+r.headers.get('X-Screen-Width')||w,sh=+r.headers.get('X-Screen-Height')||h;
+    const fmt=r.headers.get('X-Format')||'rle';
+    const c=$('#screen');
+    if(fmt==='rgb565'){
+      const raw=new Uint16Array(await r.arrayBuffer());
+      const off=document.createElement('canvas');off.width=w;off.height=h;
+      const og=off.getContext('2d'),img=og.createImageData(w,h),d=img.data;
+      for(let i=0;i<raw.length&&i<w*h;i++){const v=raw[i],R=v>>11&31,G=v>>5&63,B=v&31;
+        d[i*4]=R<<3|R>>2;d[i*4+1]=G<<2|G>>4;d[i*4+2]=B<<3|B>>2;d[i*4+3]=255}
+      og.putImageData(img,0,0);c.width=sw;c.height=sh;const g=c.getContext('2d');
+      g.imageSmoothingEnabled=false;g.drawImage(off,0,0,sw,sh);
+    }else{
+      const rl=new Uint16Array(await r.arrayBuffer());c.width=sw;c.height=sh;const g=c.getContext('2d');
+      const img=g.createImageData(w,h),d=img.data;let p=0;
+      for(let i=0;i+1<rl.length;i+=2){const v=rl[i+1],R=v>>11&31,G=v>>5&63,B=v&31,r8=R<<3|R>>2,g8=G<<2|G>>4,b8=B<<3|B>>2;
+        for(let e=p+rl[i];p<e&&p<w*h;p++){d[p*4]=r8;d[p*4+1]=g8;d[p*4+2]=b8;d[p*4+3]=255}}
+      g.putImageData(img,0,0)}
+  }catch(e){}
   shotBusy=false;
 }
 function shotSoon(){clearTimeout(shotT);shotT=setTimeout(shot,250)}

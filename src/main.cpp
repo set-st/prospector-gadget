@@ -153,9 +153,62 @@ String timeString(const char* fmt) {
 // clearing the whole screen (that clear was the flicker). Each text is rendered into one RAM box
 // that is pre-filled with the background, then pushed to the panel in a single write.
 uint16_t gClearColor = C_BLACK;      // background of the current frame (red during an alarm)
+bool gPreviewCapture = false;         // render into the admin preview canvas instead of the panel
 uint32_t gPageKey = 0;                // state the current page last drew (0 = must draw); see pageNeedsDraw()
 constexpr int TEXT_BOX_MAX_W = 320, TEXT_BOX_MAX_H = 80;
 static uint16_t gTextBox[TEXT_BOX_MAX_W * TEXT_BOX_MAX_H];
+
+// 160x120 RGB565 preview buffer with logical 320x240 coordinates (2x downscale).
+class PreviewCanvas : public Adafruit_GFX {
+public:
+    uint16_t* buf;
+    explicit PreviewCanvas(uint16_t* b) : Adafruit_GFX(320, 240), buf(b) {}
+    void drawPixel(int16_t x, int16_t y, uint16_t color) override {
+        if (x < 0 || y < 0 || x >= 320 || y >= 240) return;
+        buf[(y >> 1) * 160 + (x >> 1)] = color;
+    }
+    void writePixel(int16_t x, int16_t y, uint16_t color) override { drawPixel(x, y, color); }
+    void fillScreen(uint16_t color) override {
+        for (int i = 0; i < 160 * 120; i++) buf[i] = color;
+    }
+    void writeFillRect(int16_t x, int16_t y, int16_t w, int16_t h, uint16_t color) override {
+        if (w <= 0 || h <= 0) return;
+        int x1 = min(319, (int)x + w - 1), y1 = min(239, (int)y + h - 1);
+        x = max(0, (int)x); y = max(0, (int)y);
+        if (x1 < x || y1 < y) return;
+        for (int yy = y; yy <= y1; yy++)
+            for (int xx = x; xx <= x1; xx++) buf[(yy >> 1) * 160 + (xx >> 1)] = color;
+    }
+    void writeFastHLine(int16_t x, int16_t y, int16_t w, uint16_t color) override {
+        if (w <= 0 || y < 0 || y >= 240) return;
+        int x1 = min(319, (int)x + w - 1);
+        x = max(0, (int)x);
+        if (x1 < x) return;
+        int yy = y >> 1;
+        for (int xx = x; xx <= x1; xx++) buf[yy * 160 + (xx >> 1)] = color;
+    }
+    void drawFastHLine(int16_t x, int16_t y, int16_t w, uint16_t color) override {
+        writeFastHLine(x, y, w, color);
+    }
+    void drawFastVLine(int16_t x, int16_t y, int16_t h, uint16_t color) override {
+        writeFillRect(x, y, 1, h, color);
+    }
+};
+
+// Fast row blit on the real panel; on the preview canvas write directly into the 2x smaller buffer.
+void blitRGB(Canvas& c, int x, int y, uint16_t* row, int w, int h) {
+    if (gPreviewCapture) {
+        PreviewCanvas& pc = static_cast<PreviewCanvas&>(c);
+        int x1 = min(319, x + w - 1), y1 = min(239, y + h - 1);
+        x = max(0, x); y = max(0, y);
+        for (int yy = y; yy <= y1; yy++)
+            for (int xx = x; xx <= x1; xx++)
+                pc.buf[(yy >> 1) * 160 + (xx >> 1)] = row[(yy - y) * w + (xx - x)];
+    } else {
+        static_cast<Adafruit_SPITFT&>(c).drawRGBBitmap(x, y, row, w, h);
+    }
+}
+
 void text(const String& str, int x, int y, const AAFont& f, uint16_t color, Align a = LEFT) {
     int tw = aaWidth(f, str.c_str());
     int x0 = a == LEFT ? x : (a == CENTER ? x - tw / 2 : x - tw);
@@ -168,7 +221,8 @@ void text(const String& str, int x, int y, const AAFont& f, uint16_t color, Alig
     if (bw <= 0 || bh <= 0) return;
     for (int i = 0; i < bw * bh; i++) gTextBox[i] = gClearColor;
     aaTextInto(gTextBox, bx, by, bw, bh, str.c_str(), x, y, f, color, a);
-    tft.drawRGBBitmap(bx, by, gTextBox, bw, bh);
+    if (gPreviewCapture) blitRGB(*canvas, bx, by, gTextBox, bw, bh);
+    else tft.drawRGBBitmap(bx, by, gTextBox, bw, bh);
 }
 #else
 void text(const String& str, int x, int y, const AAFont& f, uint16_t color, Align a = LEFT) {
@@ -461,7 +515,7 @@ void render() {
     static bool lastRed = false, lastOverlay = false, lastZoomed = false;
     gClearColor = red ? C_RED : C_BLACK;
     bool overlay = millis() < tapZonesShowUntil;
-    bool full = currentPage != lastPage || red != lastRed || overlay != lastOverlay ||
+    bool full = gPreviewCapture || currentPage != lastPage || red != lastRed || overlay != lastOverlay ||
                 canvas->width() != lastW || canvas->height() != lastH ||
                 calStep != lastCalStep ||
                 (currentPage == PAGE_ALERTS && mapZoomed != lastZoomed);
@@ -499,6 +553,27 @@ void render() {
     if (millis() < tapZonesShowUntil) drawTapZonesOverlay();
     flushFrame();
 }
+
+#ifdef BOARD_CYD
+// Render the current page into a 160x120 preview buffer for GET /api/screen.
+bool captureCydPreview(uint16_t** out, int* outW, int* outH) {
+    const int pw = 160, ph = 120;
+    uint16_t* buf = (uint16_t*)malloc(pw * ph * sizeof(uint16_t));
+    if (!buf) return false;
+    PreviewCanvas pc(buf);
+    Canvas* oldCanvas = canvas;
+    bool oldCapture = gPreviewCapture;
+    canvas = &pc;
+    gPreviewCapture = true;
+    render();
+    gPreviewCapture = oldCapture;
+    canvas = oldCanvas;
+    *out = buf;
+    *outW = pw;
+    *outH = ph;
+    return true;
+}
+#endif
 
 // ==================== WIFI ====================
 void setupWiFi() {

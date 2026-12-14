@@ -203,6 +203,7 @@ void drawAlertsPortrait() {
         // the card lives below the map: clear it, the map does not cover those rows
         const int mapBottom = MAP_Y0 + (mapZoomed ? MAP_UA_H : 160);
         canvas->fillRect(0, mapBottom, w, h - mapBottom, gClearColor);
+        drawHomeRegionStatus(0, MAP_Y0);
         alerts.drawLegend(*canvas, w / 2, h - 24);
         return;
     }

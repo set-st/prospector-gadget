@@ -5,10 +5,14 @@
 #include <Adafruit_GFX.h>
 
 #ifdef BOARD_CYD
-#include <Adafruit_SPITFT.h>
-using Canvas = Adafruit_SPITFT;   // keeps the fast drawRGBBitmap row/pixel transfer
+extern bool gPreviewCapture;     // true while rendering into the CYD admin preview buffer
+using Canvas = Adafruit_GFX;     // base class; real panel is Adafruit_SPITFT underneath
+void blitRGB(Canvas& c, int x, int y, uint16_t* row, int w, int h = 1);
 #else
 using Canvas = GFXcanvas16;
+inline void blitRGB(Canvas& c, int x, int y, uint16_t* row, int w, int h = 1) {
+    c.drawRGBBitmap(x, y, row, w, h);
+}
 #endif
 
 // Pixel buffer of a frame-buffer canvas; nullptr when drawing goes straight to the panel.
