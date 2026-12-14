@@ -249,8 +249,19 @@ input[type=range]{accent-color:var(--acc);width:200px}
 <!-- ============ DISPLAY ============ -->
 <section class="view" id="v-display">
   <div class="split">
-    <div class="side"><a href="#/display" data-to="d-bright">Яскравість</a><a href="#/display" data-to="d-pages">Сторінки</a><a href="#/display" data-to="d-weather">Погода</a><a href="#/display" data-to="d-sensor">Жести</a><a href="#/display" data-to="d-alarm">Тривога</a><a href="#/display" data-to="d-sound">Звук</a><a href="#/display" data-to="d-taps">Тап-зони</a></div>
+    <div class="side"><a href="#/display" data-to="d-hw" id="lnkHw" hidden>Залізо</a><a href="#/display" data-to="d-bright">Яскравість</a><a href="#/display" data-to="d-pages">Сторінки</a><a href="#/display" data-to="d-weather">Погода</a><a href="#/display" data-to="d-sensor">Жести</a><a href="#/display" data-to="d-alarm">Тривога</a><a href="#/display" data-to="d-sound">Звук</a><a href="#/display" data-to="d-taps">Тап-зони</a></div>
     <div>
+      <div class="sec" id="d-hw" hidden><div class="hd"><b>Залізо Prospector Custom</b><small>Піни й тип обладнання. Після зміни пінів/дисплея потрібне перезавантаження.</small></div>
+        <div class="row"><div class="l"><b>Буфер кадру</b><small>Визначається автоматично при старті (PSRAM).</small></div><div class="v mono" id="hwBuf">—</div></div>
+        <div class="row"><div class="l"><b>Дисплей</b></div><div class="v"><select data-k="display_type" data-num="1"><option value="0">CYD ILI9341 320×240</option><option value="1">MKS TS35-R ILI9488 480×320</option><option value="2">CYD-клон ST7789 320×240</option></select></div></div>
+        <div class="row"><div class="l"><b>SPI дисплея: SCK / MOSI / MISO</b><small>-1 для MISO, якщо не підключений.</small></div><div class="v"><input type="number" data-k="tft_sck" min="0" max="48"><input type="number" data-k="tft_mosi" min="0" max="48"><input type="number" data-k="tft_miso" min="-1" max="48"></div></div>
+        <div class="row"><div class="l"><b>Дисплей: CS / DC / RST / BL</b><small>-1 для RST або підсвітки, якщо не керується GPIO.</small></div><div class="v"><input type="number" data-k="tft_cs" min="0" max="48"><input type="number" data-k="tft_dc" min="0" max="48"><input type="number" data-k="tft_rst" min="-1" max="48"><input type="number" data-k="tft_bl" min="-1" max="48"></div></div>
+        <div class="row"><div class="l"><b>Тач</b><small>XPT2046 на тих самих SPI-лініях дисплея.</small></div><div class="v"><select data-k="touch_type" data-num="1"><option value="0">Немає</option><option value="1">XPT2046</option></select></div></div>
+        <div class="row"><div class="l"><b>Тач: CS / IRQ</b><small>-1 для IRQ, якщо не підключений.</small></div><div class="v"><input type="number" data-k="touch_cs" min="0" max="48"><input type="number" data-k="touch_irq" min="-1" max="48"></div></div>
+        <div class="row"><div class="l"><b>Датчик</b><small>LDR (ADC) або APDS9960 (I2C).</small></div><div class="v"><select data-k="sensor_type" data-num="1"><option value="0">Немає</option><option value="1">LDR</option><option value="2">APDS9960 (I2C)</option></select></div></div>
+        <div class="row"><div class="l"><b>LDR: GPIO</b></div><div class="v"><input type="number" data-k="ldr_pin" min="-1" max="48"></div></div>
+        <div class="row"><div class="l"><b>I2C: SDA / SCL</b><small>Для APDS9960.</small></div><div class="v"><input type="number" data-k="i2c_sda" min="0" max="48"><input type="number" data-k="i2c_scl" min="0" max="48"></div></div>
+      </div>
       <div class="sec" id="d-bright"><div class="hd"><b>Яскравість</b><small>Підсвітка екрана.</small></div>
         <div class="row"><div class="l"><b>Екран увімкнено</b><small>Вимикає підсвітку. Дотик або помах руки вмикає знову.</small></div><div class="v"><label class="sw"><input type="checkbox" data-k="power"><span></span></label></div></div>
         <div class="row"><div class="l"><b>Поворот зображення</b><small>За годинниковою стрілкою. На CYD доступні 90° і 270° (портретна орієнтація), на S2 — 0° і 180°.</small></div><div class="v"><select data-k="rotation" data-num="1" id="rotSel"><option value="0">0°</option><option value="90">90°</option><option value="180">180°</option><option value="270">270°</option></select></div></div>
@@ -630,15 +641,22 @@ let shotBusy=false,shotT;
 // Board-specific UI: CYD has no frame buffer, no APDS9960 and a buzzer on GPIO26
 const BUZZ_HELP_DEFAULT=$('#buzzHelp').textContent,LUX_HELP_APDS='За датчиком освітленості APDS9960.',LUX_HELP_LDR='За датчиком освітленості (LDR на GPIO34).';
 function applyBoard(st){
-  const cyd=st.board==='cyd';
-  $('#brandName').textContent=cyd?'Prospector CYD':'Prospector';
-  document.title=cyd?'Prospector CYD':'Prospector';
-  $('#screen').hidden=false;$('#noPv').hidden=true;$('#pvNote').hidden=!cyd;$('#screen').style.aspectRatio=cyd?'320/240':'280/240';
-  $('#luxSrc').textContent=st.has_apds?LUX_HELP_APDS:LUX_HELP_LDR;
-  $$('#rotSel option').forEach(o=>{o.disabled=!cyd&&(o.value==='90'||o.value==='270')});
+  const cyd=st.board==='cyd', custom=st.board==='custom';
+  $('#brandName').textContent=custom?'Prospector Custom':(cyd?'Prospector CYD':'Prospector');
+  document.title=$('#brandName').textContent;
+  $('#screen').hidden=false;$('#noPv').hidden=true;
+  $('#screen').style.aspectRatio=cyd?'320/240':(custom?'480/320':'280/240');
+  $('#pvNote').hidden=!(cyd||(custom&&!st.buffer));
+  if(cyd)$('#pvNote').textContent='CYD: кадрового буфера немає, тому превʼю генерується у 160×120 і масштабується до 320×240.';
+  else if(custom)$('#pvNote').textContent='Prospector Custom: PSRAM/буфера не знайдено — превʼю генерується у зменшеному вигляді.';
+  $('#luxSrc').textContent=st.has_apds?LUX_HELP_APDS:(custom&&st.sensor_type===0?'Датчик вимкнено.':LUX_HELP_LDR);
+  const rotAll=cyd||custom;
+  $$('#rotSel option').forEach(o=>{o.disabled=!rotAll&&(o.value==='90'||o.value==='270')});
   $('#tcRow').hidden=!cyd;
   if(cyd)tcPoll();
-  $('#buzzHelp').textContent=cyd?'Пасивний динамік на GPIO26 вбудований у плату. Пін зазвичай 26.':BUZZ_HELP_DEFAULT;
+  $('#buzzHelp').textContent=cyd?'Пасивний динамік на GPIO26 вбудований у плату. Пін зазвичай 26.':(custom?'Пасивний динамік на вказаному GPIO; -1 вимикає.':BUZZ_HELP_DEFAULT);
+  $('#d-hw').hidden=!custom; $('#lnkHw').hidden=!custom;
+  $('#hwBuf').textContent=custom?(st.buffer?'PSRAM (повний кадр)':'немає (прямий запис)'):'—';
   $('#d-sensor').hidden=!st.has_apds;
   document.querySelector('a[data-to="d-sensor"]').hidden=!st.has_apds;
   $('#sProx').closest('.stat').hidden=!st.has_apds;
@@ -648,7 +666,7 @@ async function shot(){
   try{const r=await api('/api/screen');const w=+r.headers.get('X-Width')||280,h=+r.headers.get('X-Height')||240;
     const sw=+r.headers.get('X-Screen-Width')||w,sh=+r.headers.get('X-Screen-Height')||h;
     const fmt=r.headers.get('X-Format')||'rle';
-    const c=$('#screen');
+    const c=$('#screen');c.style.aspectRatio=sw+'/'+sh;
     if(fmt==='rgb565'){
       const raw=new Uint16Array(await r.arrayBuffer());
       const off=document.createElement('canvas');off.width=w;off.height=h;

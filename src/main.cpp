@@ -16,6 +16,10 @@
 #ifdef BOARD_CYD
 #include "xpt2046.h"
 #endif
+#ifdef BOARD_CUSTOM
+#include <DIYables_TFT_SPI.h>
+#include <esp32-hal-psram.h>
+#endif
 
 #include "config.h"
 #include "secrets.h"
@@ -30,7 +34,22 @@
 #include "AdminWebServer.h"
 
 // ==================== GLOBALS ====================
-#ifdef BOARD_CYD
+#ifdef BOARD_CUSTOM
+// Runtime-selected SPI panel (ILI9341 CYD or ILI9488 MKS TS35-R).
+struct TftShim {
+    DIYables_TFT_SPI* p = nullptr;
+    int width() const { return p ? p->width() : 0; }
+    int height() const { return p ? p->height() : 0; }
+    void setRotation(uint8_t r) { if (p) p->setRotation(r); }
+    void drawRGBBitmap(int16_t x, int16_t y, uint16_t* bmp, int16_t w, int16_t h) {
+        if (p) p->drawRGBBitmap(x, y, bmp, w, h);
+    }
+    void fillScreen(uint16_t c) { if (p) p->fillScreen(c); }
+    void fillRect(int16_t x, int16_t y, int16_t w, int16_t h, uint16_t c) { if (p) p->fillRect(x, y, w, h, c); }
+    void drawRect(int16_t x, int16_t y, int16_t w, int16_t h, uint16_t c) { if (p) p->drawRect(x, y, w, h, c); }
+};
+TftShim tft;
+#elif defined(BOARD_CYD)
 Adafruit_ST7789 tft(&SPI, TFT_CS, TFT_DC, TFT_RST);
 SPIClass touchSpi(HSPI);
 Xpt2046 touch(touchSpi, XPT_CS, XPT_IRQ);
@@ -39,7 +58,13 @@ Adafruit_ST7789 tft(TFT_CS, TFT_DC, TFT_RST);
 #endif
 // SCREEN_W x SCREEN_H frame buffer on S2 (no flicker); on CYD the panel itself (no buffer fits)
 Canvas* canvas = nullptr;
+#ifdef BOARD_CUSTOM
+uint16_t gMapRowBuf[512];            // row staging (up to 480 px wide)
+uint16_t* gCustomBuffer = nullptr;   // PSRAM frame buffer when available
+bool customBuffered = false;
+#else
 uint16_t gMapRowBuf[320];            // row staging for map/zoom drawing (see AlertsDisplay)
+#endif
 Settings cfg;
 AlertsData alerts;
 OutagesData outages;
@@ -112,14 +137,22 @@ void nextPage(int dir) {
 
 void applyBacklight(uint8_t v) {
     backlightLevel = v;
+#ifdef BOARD_CUSTOM
+    if (tft.p && cfg.tftBl >= 0) tft.p->setBacklight(v);
+#else
     ledcWrite(BACKLIGHT_CH, v);
+#endif
 }
 
 // Power off -> 0; auto: bright_min% in the dark .. bright_max% at >= 100 (APDS clear count)
 void updateBacklight() {
     uint8_t v;
     if (!cfg.power) v = 0;
+#ifdef BOARD_CUSTOM
+    else if (cfg.autoBright && (cfg.sensorType == 1 || (cfg.sensorType == 2 && apdsOk)) && !isnan(ambientLight)) {
+#else
     else if (cfg.autoBright && (!HAS_APDS || apdsOk) && !isnan(ambientLight)) {
+#endif
         float k = constrain(ambientLight / 100.0f, 0.0f, 1.0f);
         float pct = cfg.brightMin + (cfg.brightMax - cfg.brightMin) * k;
         v = (uint8_t)constrain(pct * 2.55f, 1.0f, 255.0f);
@@ -148,68 +181,85 @@ String timeString(const char* fmt) {
     return buf;
 }
 
-#ifdef BOARD_CYD
-// The CYD draws straight to the panel, so the frame is drawn over the previous one instead of
-// clearing the whole screen (that clear was the flicker). Each text is rendered into one RAM box
-// that is pre-filled with the background, then pushed to the panel in a single write.
+#if defined(BOARD_CYD) || defined(BOARD_CUSTOM)
+// Direct CYD/Custom drawing: each text is rendered into a RAM box pre-filled with the background,
+// then pushed to the panel in one write. With a PSRAM buffer (Custom) aaText writes into the canvas.
 uint16_t gClearColor = C_BLACK;      // background of the current frame (red during an alarm)
 bool gPreviewCapture = false;         // render into the admin preview canvas instead of the panel
 uint32_t gPageKey = 0;                // state the current page last drew (0 = must draw); see pageNeedsDraw()
 constexpr int TEXT_BOX_MAX_W = 320, TEXT_BOX_MAX_H = 80;
 static uint16_t gTextBox[TEXT_BOX_MAX_W * TEXT_BOX_MAX_H];
 
-// 160x120 RGB565 preview buffer with logical 320x240 coordinates (2x downscale).
+// Downscaled RGB565 preview buffer with logical coordinates (fits in 160x120).
 class PreviewCanvas : public Adafruit_GFX {
 public:
     uint16_t* buf;
-    explicit PreviewCanvas(uint16_t* b) : Adafruit_GFX(320, 240), buf(b) {}
+    int lw, lh, ow, oh;
+    PreviewCanvas(uint16_t* b, int logicalW, int logicalH, int outW, int outH)
+        : Adafruit_GFX(logicalW, logicalH), buf(b), lw(logicalW), lh(logicalH), ow(outW), oh(outH) {}
     void drawPixel(int16_t x, int16_t y, uint16_t color) override {
-        if (x < 0 || y < 0 || x >= 320 || y >= 240) return;
-        buf[(y >> 1) * 160 + (x >> 1)] = color;
+        if (x < 0 || y < 0 || x >= lw || y >= lh) return;
+        int dx = min(ow - 1, (int)x * ow / lw), dy = min(oh - 1, (int)y * oh / lh);
+        buf[dy * ow + dx] = color;
     }
     void writePixel(int16_t x, int16_t y, uint16_t color) override { drawPixel(x, y, color); }
-    void fillScreen(uint16_t color) override {
-        for (int i = 0; i < 160 * 120; i++) buf[i] = color;
-    }
+    void fillScreen(uint16_t color) override { for (int i = 0; i < ow * oh; i++) buf[i] = color; }
     void writeFillRect(int16_t x, int16_t y, int16_t w, int16_t h, uint16_t color) override {
-        if (w <= 0 || h <= 0) return;
-        int x1 = min(319, (int)x + w - 1), y1 = min(239, (int)y + h - 1);
-        x = max(0, (int)x); y = max(0, (int)y);
-        if (x1 < x || y1 < y) return;
-        for (int yy = y; yy <= y1; yy++)
-            for (int xx = x; xx <= x1; xx++) buf[(yy >> 1) * 160 + (xx >> 1)] = color;
+        int x0 = max(0, (int)x), y0 = max(0, (int)y);
+        int x1 = min(lw, (int)x + w), y1 = min(lh, (int)y + h);
+        if (x1 <= x0 || y1 <= y0) return;
+        int dx0 = x0 * ow / lw, dx1 = max(dx0 + 1, x1 * ow / lw);
+        int dy0 = y0 * oh / lh, dy1 = max(dy0 + 1, y1 * oh / lh);
+        dx1 = min(dx1, ow); dy1 = min(dy1, oh);
+        for (int yy = dy0; yy < dy1; yy++)
+            for (int xx = dx0; xx < dx1; xx++) buf[yy * ow + xx] = color;
     }
     void writeFastHLine(int16_t x, int16_t y, int16_t w, uint16_t color) override {
-        if (w <= 0 || y < 0 || y >= 240) return;
-        int x1 = min(319, (int)x + w - 1);
-        x = max(0, (int)x);
-        if (x1 < x) return;
-        int yy = y >> 1;
-        for (int xx = x; xx <= x1; xx++) buf[yy * 160 + (xx >> 1)] = color;
+        writeFillRect(x, y, w, 1, color);
     }
     void drawFastHLine(int16_t x, int16_t y, int16_t w, uint16_t color) override {
-        writeFastHLine(x, y, w, color);
+        writeFillRect(x, y, w, 1, color);
     }
     void drawFastVLine(int16_t x, int16_t y, int16_t h, uint16_t color) override {
         writeFillRect(x, y, 1, h, color);
     }
 };
 
-// Fast row blit on the real panel; on the preview canvas write directly into the 2x smaller buffer.
+// Fast row blit: preview buffer, PSRAM canvas, or the real panel.
 void blitRGB(Canvas& c, int x, int y, uint16_t* row, int w, int h) {
     if (gPreviewCapture) {
         PreviewCanvas& pc = static_cast<PreviewCanvas&>(c);
-        int x1 = min(319, x + w - 1), y1 = min(239, y + h - 1);
-        x = max(0, x); y = max(0, y);
-        for (int yy = y; yy <= y1; yy++)
-            for (int xx = x; xx <= x1; xx++)
-                pc.buf[(yy >> 1) * 160 + (xx >> 1)] = row[(yy - y) * w + (xx - x)];
-    } else {
-        static_cast<Adafruit_SPITFT&>(c).drawRGBBitmap(x, y, row, w, h);
+        int x0 = max(0, x), y0 = max(0, y);
+        int x1 = min(pc.lw, x + w), y1 = min(pc.lh, y + h);
+        for (int yy = y0; yy < y1; yy++) {
+            int dy = min(pc.oh - 1, yy * pc.oh / pc.lh);
+            for (int xx = x0; xx < x1; xx++) {
+                int dx = min(pc.ow - 1, xx * pc.ow / pc.lw);
+                pc.buf[dy * pc.ow + dx] = row[(yy - y) * w + (xx - x)];
+            }
+        }
+        return;
     }
+#ifdef BOARD_CUSTOM
+    if (customBuffered && gCustomBuffer) {
+        int sw = canvas->width(), sh = canvas->height();
+        int x0 = max(0, x), y0 = max(0, y);
+        int x1 = min(sw, x + w), y1 = min(sh, y + h);
+        for (int yy = y0; yy < y1; yy++)
+            memcpy(&gCustomBuffer[yy * sw + x0], &row[(yy - y) * w + (x0 - x)], (x1 - x0) * sizeof(uint16_t));
+        return;
+    }
+#endif
+    tft.drawRGBBitmap(x, y, row, w, h);
 }
 
 void text(const String& str, int x, int y, const AAFont& f, uint16_t color, Align a = LEFT) {
+#ifdef BOARD_CUSTOM
+    if (customBuffered && !gPreviewCapture) {
+        aaText(*static_cast<GFXcanvas16*>(canvas), str, x, y, f, color, a);
+        return;
+    }
+#endif
     int tw = aaWidth(f, str.c_str());
     int x0 = a == LEFT ? x : (a == CENTER ? x - tw / 2 : x - tw);
     // the erase box, clipped to the screen and to the RAM box
@@ -232,7 +282,10 @@ void text(const String& str, int x, int y, const AAFont& f, uint16_t color, Alig
 
 // Pushes the frame buffer to the panel (no-op when drawing goes straight to the panel).
 void flushFrame() {
-#ifndef BOARD_CYD
+#ifdef BOARD_CUSTOM
+    if (customBuffered && gCustomBuffer)
+        tft.drawRGBBitmap(0, 0, gCustomBuffer, canvas->width(), canvas->height());
+#elif !defined(BOARD_CYD)
     tft.drawRGBBitmap(0, 0, canvas->getBuffer(), canvas->width(), canvas->height());
 #endif
 }
@@ -240,6 +293,7 @@ void flushFrame() {
 // ==================== DISPLAY ====================
 // Full ST7789V power/gamma init, same as ESPHome's ili9xxx "ST7789V" model.
 // Adafruit's minimal sequence leaves some 240x280 panels blank.
+#ifndef BOARD_CUSTOM
 void st7789vInit() {
     struct Cmd { uint8_t cmd, n; uint8_t d[14]; uint16_t wait; };
     static const Cmd seq[] = {
@@ -266,7 +320,63 @@ void st7789vInit() {
     }
 }
 
+#endif
+
+#ifdef BOARD_CUSTOM
+// PSRAM-backed full frame buffer (GFXcanvas16 with buffer replaced by ps_malloc).
+class BufferedCanvas : public GFXcanvas16 {
+public:
+    BufferedCanvas(uint16_t w, uint16_t h) : GFXcanvas16(w, h, false) {
+        buffer = (uint16_t*)ps_malloc((size_t)w * h * sizeof(uint16_t));
+        if (buffer) buffer_owned = true;
+    }
+};
+#endif
+
 void setupDisplay() {
+#ifdef BOARD_CUSTOM
+    if (cfg.tftSck >= 0 && cfg.tftMosi >= 0 && cfg.tftCs >= 0)
+        SPI.begin(cfg.tftSck, cfg.tftMiso, cfg.tftMosi, cfg.tftCs);
+    if (cfg.displayType == 1)
+        tft.p = new DIYables_ILI9488_SPI(320, 480, cfg.tftCs, cfg.tftDc, cfg.tftRst, &SPI);
+    else if (cfg.displayType == 2)
+        tft.p = new DIYables_ST7789_SPI(240, 320, cfg.tftCs, cfg.tftDc, cfg.tftRst, &SPI);
+    else
+        tft.p = new DIYables_ILI9341_SPI(240, 320, cfg.tftCs, cfg.tftDc, cfg.tftRst, &SPI);
+    if (!tft.p) {
+        logln("[Display] FATAL: unknown display type");
+        while (true) delay(1000);
+    }
+    tft.p->begin();
+    applyRotation();
+    tft.p->fillScreen(C_BLACK);
+    if (cfg.tftBl >= 0) {
+        tft.p->initBacklight(cfg.tftBl);
+        applyBacklight(200);
+    }
+    customBuffered = false;
+    gCustomBuffer = nullptr;
+    if (ESP.getPsramSize() > 0) {
+        psramInit();
+        BufferedCanvas* bc = new BufferedCanvas(tft.width(), tft.height());
+        if (bc && bc->getBuffer()) {
+            canvas = bc;
+            gCustomBuffer = bc->getBuffer();
+            customBuffered = true;
+        } else {
+            delete bc;
+        }
+    }
+    if (!customBuffered) canvas = tft.p;
+    logf("[Display] custom type=%d %dx%d buffer=%s psram=%u heap=%u\n",
+         cfg.displayType, tft.width(), tft.height(), customBuffered ? "psram" : "direct",
+         ESP.getFreePsram(), ESP.getFreeHeap());
+    canvas->fillScreen(C_BLACK);
+    text("PROSPECTOR", tft.width() / 2, 110, roboto_bold_20, C_WHITE, CENTER);
+    text("Підключення до Wi-Fi...", tft.width() / 2, 140, roboto_14, C_GRAY, CENTER);
+    flushFrame();
+    return;
+#else
     if (STATUS_LED_PIN >= 0) {
         pinMode(STATUS_LED_PIN, OUTPUT);
         digitalWrite(STATUS_LED_PIN, LOW);
@@ -317,6 +427,7 @@ void setupDisplay() {
     text("PROSPECTOR", tft.width() / 2, 110, roboto_bold_20, C_WHITE, CENTER);
     text("Підключення до Wi-Fi...", tft.width() / 2, 140, roboto_14, C_GRAY, CENTER);
     flushFrame();
+#endif
 }
 
 #ifdef BOARD_CYD
@@ -425,7 +536,7 @@ void drawTouchCalPage() {
 }
 #endif
 
-#ifdef BOARD_CYD
+#if defined(BOARD_CYD) || defined(BOARD_CUSTOM)
 #include "layout_cyd.h"
 #else
 #include "layout_s2.h"
@@ -434,7 +545,7 @@ void drawTouchCalPage() {
 // "Назад" on the zoomed map: a button in the bottom-right corner that leaves the zoom.
 constexpr int MAP_BACK_W = 96, MAP_BACK_H = 30;   // size, px
 // margin from the screen edges: the S2 glass is rounded at the corners, so it needs more room
-#ifdef BOARD_CYD
+#if defined(BOARD_CYD) || defined(BOARD_CUSTOM)
 constexpr int MAP_BACK_M = 6;
 #else
 constexpr int MAP_BACK_M = 16;
@@ -461,15 +572,15 @@ void drawMapBackButton() {
     int x0 = w - MAP_BACK_W - MAP_BACK_M, y0 = h - MAP_BACK_H - MAP_BACK_M;
     canvas->fillRoundRect(x0, y0, MAP_BACK_W, MAP_BACK_H, 8, 0x4208);
     canvas->drawRoundRect(x0, y0, MAP_BACK_W, MAP_BACK_H, 8, C_WHITE);
-#ifdef BOARD_CYD
-    // the CYD text box takes the background colour: match the button's fill
+#if defined(BOARD_CYD) || defined(BOARD_CUSTOM)
+    // the direct text box takes the background colour: match the button's fill
     uint16_t saved = gClearColor;
     gClearColor = 0x4208;
 #endif
     // y is the baseline: put the middle of the line box (ascent..descent) on the button centre
     int baseY = y0 + MAP_BACK_H / 2 + roboto_14.ascent - roboto_14.lineHeight / 2;
     text("< Назад", x0 + MAP_BACK_W / 2, baseY, roboto_14, C_WHITE, CENTER);
-#ifdef BOARD_CYD
+#if defined(BOARD_CYD) || defined(BOARD_CUSTOM)
     gClearColor = saved;
 #endif
 }
@@ -508,17 +619,27 @@ void render() {
     // Red background while there is an alarm at home (like the ESPHome version),
     // except on the map page where red would hide the map.
     bool red = cfg.alarmBg && alarmActive() && currentPage != PAGE_ALERTS && currentPage != PAGE_OUTAGES;
-#ifdef BOARD_CYD
+#if defined(BOARD_CYD) || defined(BOARD_CUSTOM)
     // Full clear only on real layout transitions, NOT on every data poll / redrawNow:
-    // filling 320x240 over SPI costs ~300 ms and was the visible periodic flash.
-    static int lastPage = -1, lastW = 0, lastH = 0, lastCalStep = CAL_IDLE;
+    // filling the panel over SPI is the visible periodic flash.
+    static int lastPage = -1, lastW = 0, lastH = 0;
+#ifdef BOARD_CYD
+    static int lastCalStep = CAL_IDLE;
+#endif
     static bool lastRed = false, lastOverlay = false, lastZoomed = false;
     gClearColor = red ? C_RED : C_BLACK;
     bool overlay = millis() < tapZonesShowUntil;
+    bool calChanged = false;
+#ifdef BOARD_CYD
+    calChanged = calStep != lastCalStep;
+#endif
     bool full = gPreviewCapture || currentPage != lastPage || red != lastRed || overlay != lastOverlay ||
                 canvas->width() != lastW || canvas->height() != lastH ||
-                calStep != lastCalStep ||
+                calChanged ||
                 (currentPage == PAGE_ALERTS && mapZoomed != lastZoomed);
+#ifdef BOARD_CUSTOM
+    if (customBuffered) full = true;    // RAM buffer is cheap to clear; avoids text ghosting
+#endif
     if (full) {
         canvas->fillScreen(gClearColor);
         gPageKey = 0;                       // the screen is blank: pages must draw again
@@ -530,7 +651,9 @@ void render() {
     lastZoomed = mapZoomed;
     lastW = canvas->width();
     lastH = canvas->height();
+#ifdef BOARD_CYD
     lastCalStep = calStep;
+#endif
 #else
     canvas->fillScreen(red ? C_RED : C_BLACK);
 #endif
@@ -554,13 +677,17 @@ void render() {
     flushFrame();
 }
 
-#ifdef BOARD_CYD
-// Render the current page into a 160x120 preview buffer for GET /api/screen.
+#if defined(BOARD_CYD) || defined(BOARD_CUSTOM)
+// Render the current page into a downscaled preview buffer (fits 160x120) for GET /api/screen.
 bool captureCydPreview(uint16_t** out, int* outW, int* outH) {
-    const int pw = 160, ph = 120;
-    uint16_t* buf = (uint16_t*)malloc(pw * ph * sizeof(uint16_t));
+    int lw = canvas->width(), lh = canvas->height();
+    if (lw <= 0 || lh <= 0) return false;
+    int ow = 160, oh = 120;
+    if ((long)lw * oh > (long)lh * ow) oh = max(1, (int)((long)lh * ow / lw));
+    else ow = max(1, (int)((long)lw * oh / lh));
+    uint16_t* buf = (uint16_t*)malloc(160 * 120 * sizeof(uint16_t));
     if (!buf) return false;
-    PreviewCanvas pc(buf);
+    PreviewCanvas pc(buf, lw, lh, ow, oh);
     Canvas* oldCanvas = canvas;
     bool oldCapture = gPreviewCapture;
     canvas = &pc;
@@ -569,8 +696,8 @@ bool captureCydPreview(uint16_t** out, int* outW, int* outH) {
     gPreviewCapture = oldCapture;
     canvas = oldCanvas;
     *out = buf;
-    *outW = pw;
-    *outH = ph;
+    *outW = ow;
+    *outH = oh;
     return true;
 }
 #endif
@@ -681,7 +808,25 @@ bool apdsBegin() {
 }
 
 void setupSensors() {
-#ifdef BOARD_CYD
+#ifdef BOARD_CUSTOM
+    analogSetAttenuation(ADC_0db);
+    if (cfg.touchType == 1 && tft.p) {
+        tft.p->initTouchSPI(cfg.touchCs, cfg.touchIrq, &SPI);
+        tft.p->setTouchCalibration(TOUCH_RAW_MIN, TOUCH_RAW_MAX, TOUCH_RAW_MIN, TOUCH_RAW_MAX);
+        tft.p->setTouchInvert(TOUCH_INVERT_X, TOUCH_INVERT_Y);
+        logf("[Touch] XPT2046 cs=%d irq=%d\n", cfg.touchCs, cfg.touchIrq);
+    }
+    if (cfg.sensorType == 1) {
+        pinMode(cfg.ldrPin, INPUT);
+        logf("[Sensor] LDR GPIO%d\n", cfg.ldrPin);
+    } else if (cfg.sensorType == 2) {
+        Wire.begin(cfg.i2cSda, cfg.i2cScl, 100000);
+        Wire.setTimeOut(20);
+        apdsOk = apdsBegin();
+        logf("[Sensor] APDS9960 %s (SDA=%d SCL=%d)\n", apdsOk ? "ok" : "not found", cfg.i2cSda, cfg.i2cScl);
+    }
+    return;
+#elif defined(BOARD_CYD)
     touchSpi.begin(XPT_CLK, XPT_MISO, XPT_MOSI, -1);   // CS is driven by the driver
     touch.begin();
     analogSetAttenuation(ADC_0db);   // more sensitivity on the LDR divider (as in the CYD reference repo)
@@ -729,7 +874,15 @@ void setupSensors() {
 }
 
 void readLight() {
-#if !HAS_APDS
+#ifdef BOARD_CUSTOM
+    if (cfg.sensorType == 1) {
+        ldrRaw = analogRead(cfg.ldrPin);
+        ambientLight = ldrRaw * 100.0f / 4095.0f;
+        updateBacklight();
+        return;
+    }
+    if (cfg.sensorType != 2) { ambientLight = NAN; return; }
+#elif !HAS_APDS
     // LDR divider: 12-bit reading -> 0..100 like the APDS scale (100 = bright room)
     ldrRaw = analogRead(LDR_PIN);
     ambientLight = ldrRaw * 100.0f / 4095.0f;
@@ -747,6 +900,9 @@ void readLight() {
 void readProximity() {
     static bool near = false;
     static unsigned long lastWave = 0;
+#ifdef BOARD_CUSTOM
+    if (cfg.sensorType != 2) return;
+#endif
     if (!apdsOk) return;
     uint8_t p;
     if (!apdsRead(0x9C, &p, 1)) return;
@@ -867,7 +1023,24 @@ void tapFromRaw(uint16_t x, uint16_t y, const char* source) {
     tapAt(sx, sy);
 }
 
-#ifdef BOARD_CYD
+#ifdef BOARD_CUSTOM
+// XPT2046 through the DIYables panel driver; coordinates are already in current screen orientation.
+void handleTouch() {
+    static unsigned long lastTap = 0;
+    static bool wasDown = false;
+    if (!tft.p || cfg.touchType != 1) return;
+    int rx, ry, rz;
+    tft.p->readTouchRaw(rx, ry, rz);
+    if (rz <= 400) { wasDown = false; return; }
+    if (wasDown) return;
+    wasDown = true;
+    if (millis() - lastTap < 250) return;
+    int x, y;
+    if (!tft.p->getTouch(x, y)) return;
+    lastTap = millis();
+    tapAt(x, y);
+}
+#elif defined(BOARD_CYD)
 // XPT2046: one tap per press; the panel stays "down" while the finger is held
 void handleTouch() {
     static unsigned long lastTap = 0;
@@ -977,6 +1150,10 @@ bool updateWeather() {
 
 // Called by the web admin after settings were saved
 void applySettings(uint32_t ch) {
+#ifdef BOARD_CUSTOM
+    if (ch & CH_HW) rebootPending = true;      // display/touch/sensor pins need a reboot
+    if (ch & CH_FLIP) rebootPending = true;     // panel rotation may change buffer size
+#endif
     if (ch & CH_LIGHT) updateBacklight();
     if (ch & CH_FLIP) applyRotation();
     if (ch & CH_TIME) configTzTime(cfg.tz.c_str(), cfg.ntp.c_str(), "pool.ntp.org");

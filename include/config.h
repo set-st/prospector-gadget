@@ -10,13 +10,54 @@
 #ifdef BOARD_CYD
 #define BOARD_NAME  "cyd"              // read by the web admin to show board-specific options
 #define HOSTNAME    "prospector-cyd"   // the S2 board already uses "prospector" on this network
+#elif defined(BOARD_CUSTOM)
+#define BOARD_NAME  "custom"
+#define HOSTNAME    "prospector-custom"
 #else
 #define BOARD_NAME  "s2"
 #define HOSTNAME    "prospector"
 #endif
 #define TZ_KYIV     "EET-2EEST,M3.5.0/3,M10.5.0/4"
 
-#ifdef BOARD_CYD
+#if defined(BOARD_CUSTOM)
+// ---------- Prospector Custom: generic 30-pin ESP32 dev board ----------
+// Defaults only: every pin below is overridable in the web admin (Settings → Hardware).
+// Display: ILI9341 320x240 (CYD panel) or ILI9488 480x320 (MKS TS35-R).
+#define SCREEN_W 320
+#define SCREEN_H 240
+#define TFT_MOSI 23
+#define TFT_MISO 19
+#define TFT_SCK  18
+#define TFT_CS    5
+#define TFT_DC   16
+#define TFT_RST   4
+#define TFT_BL   27
+#define TFT_SPI_HZ 40000000
+#define TFT_ROTATION 1
+#define STATIC_IP_DEFAULT 0
+#define DISPLAY_SELFTEST 0
+#define DISPLAY_EDGE_TEST 0
+#define BACKLIGHT_PIN TFT_BL
+#define BACKLIGHT_CH 0
+#define STATUS_LED_PIN -1
+#define BUZZER_PIN_DEFAULT -1
+#define XPT_CLK  25
+#define XPT_MOSI 32
+#define XPT_MISO 39
+#define XPT_CS   33
+#define XPT_IRQ  36
+#define TOUCH_RAW_MIN 200
+#define TOUCH_RAW_MAX 3900
+#define TOUCH_SWAP_XY 1
+#define TOUCH_INVERT_X 1
+#define TOUCH_INVERT_Y 1
+#define TOUCH_OFFSET_X 0
+#define TOUCH_EDGE 40
+#define LDR_PIN 34
+#define I2C_SDA 21
+#define I2C_SCL 22
+#define HAS_APDS 1
+#elif defined(BOARD_CYD)
 // ---------- ESP32-2432S028 ("CYD"): ESP32-WROOM-32, ILI9341 2.8" 320x240, XPT2046 resistive touch ----------
 #define SCREEN_W 320
 #define SCREEN_H 240

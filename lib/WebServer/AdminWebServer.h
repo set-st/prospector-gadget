@@ -37,8 +37,14 @@ extern int getCurrentPage();
 extern void applySettings(uint32_t changed);
 extern void showTapZones(uint32_t ms);
 extern void tapAt(int x, int y);
-#ifdef BOARD_CYD
+#if defined(BOARD_CYD) || defined(BOARD_CUSTOM)
 extern bool captureCydPreview(uint16_t**, int*, int*);
+#endif
+#ifdef BOARD_CUSTOM
+extern uint16_t* gCustomBuffer;
+extern bool customBuffered;
+#endif
+#ifdef BOARD_CYD
 extern void touchCalStart();
 extern void touchCalCancel();
 extern bool touchCalApplyPending();
@@ -206,8 +212,15 @@ private:
         d["psram"] = ESP.getFreePsram();
         d["page"] = getCurrentPage();
         d["apds"] = apdsOk;
-        d["has_apds"] = HAS_APDS;                      // board has the APDS9960 (gestures, prox)
         d["board"] = BOARD_NAME;
+#ifdef BOARD_CUSTOM
+        d["has_apds"] = cfg.sensorType == 2;
+        d["buffer"] = customBuffered;
+        d["display_type"] = cfg.displayType;
+        d["sensor_type"] = cfg.sensorType;
+#else
+        d["has_apds"] = HAS_APDS;                      // board has the APDS9960 (gestures, prox)
+#endif
         if (ldrRaw >= 0) d["ldr_raw"] = ldrRaw;        // CYD: raw ADC on GPIO34
         if (!isnan(ambientLight)) d["light"] = (int)ambientLight;
         if (!isnan(proximity)) d["prox"] = (int)proximity;
@@ -423,10 +436,38 @@ private:
     }
 
     // Frame buffer, run-length encoded: (uint16 count, uint16 RGB565) little endian.
-    // CYD has no frame buffer: render a 160x120 RGB565 preview into a temporary buffer instead.
+    // No frame buffer (CYD / Custom without PSRAM): render a downscaled RGB565 preview instead.
     static void handleScreen() {
         if (!guard()) return;
-#ifdef BOARD_CYD
+#if defined(BOARD_CYD) || defined(BOARD_CUSTOM)
+#ifdef BOARD_CUSTOM
+        if (customBuffered && gCustomBuffer) {
+            if (!canvas) return sendError(503, "no display");
+            size_t px = canvas->width() * canvas->height();
+            static uint16_t* rle = nullptr;
+            if (!rle) rle = (uint16_t*)ps_malloc(px * 4);
+            if (!rle) return sendError(503, "no memory");
+            const uint16_t* b = gCustomBuffer;
+            size_t n = 0;
+            for (size_t i = 0; i < px;) {
+                uint16_t c = b[i];
+                size_t j = i + 1;
+                while (j < px && b[j] == c && j - i < 65535) j++;
+                rle[n++] = j - i;
+                rle[n++] = c;
+                i = j;
+            }
+            gWebServer->sendHeader("X-Width", String(canvas->width()));
+            gWebServer->sendHeader("X-Height", String(canvas->height()));
+            gWebServer->sendHeader("X-Screen-Width", String(canvas->width()));
+            gWebServer->sendHeader("X-Screen-Height", String(canvas->height()));
+            gWebServer->sendHeader("Cache-Control", "no-store");
+            gWebServer->setContentLength(n * 2);
+            gWebServer->send(200, "application/octet-stream", "");
+            gWebServer->client().write((const uint8_t*)rle, n * 2);
+            return;
+        }
+#endif
         uint16_t* buf = nullptr;
         int pw = 0, ph = 0;
         if (!captureCydPreview(&buf, &pw, &ph) || !buf)

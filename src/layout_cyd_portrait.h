@@ -85,7 +85,14 @@ void drawInfoPortrait() {
     text("Світло: " + (isnan(ambientLight) ? String("--") : String((int)ambientLight)), 16, y, roboto_25, C_WHITE);
     y += step;
     clearLineCyd(16, y, w - 32, roboto_25);
-    text("LDR: " + (ldrRaw >= 0 ? String(ldrRaw) : String("--")), 16, y, roboto_25, C_WHITE);
+#ifdef BOARD_CUSTOM
+    String sensorLine = cfg.sensorType == 2
+        ? "Близкість: " + (isnan(proximity) ? String("--") : String((int)proximity))
+        : "LDR: " + (ldrRaw >= 0 ? String(ldrRaw) : String("--"));
+#else
+    String sensorLine = "LDR: " + (ldrRaw >= 0 ? String(ldrRaw) : String("--"));
+#endif
+    text(sensorLine, 16, y, roboto_25, C_WHITE);
     y += step;
     clearLineCyd(16, y, w - 32, roboto_25);
     text("Wi-Fi: " + String(WiFi.RSSI()) + " dBm", 16, y, roboto_25, C_WHITE);
@@ -195,13 +202,15 @@ void drawAlertsPortrait() {
         return;
     }
     bool blink = (millis() / 1000) & 1;
-    if (mapSel < 0) canvas->fillRect(12, MAP_Y0 + 180, w - 24, 62, gClearColor);
+    const int mapH = max(1, (int)w * MAP_UA_H / MAP_UA_W);
+    const int cardTop = MAP_Y0 + mapH + 12;
+    if (mapSel < 0) canvas->fillRect(12, cardTop, w - 24, 62, gClearColor);
     if (mapZoomed) alerts.drawZoom(*canvas, mapSel, cfg.homeColor565(), blink);
-    else alerts.drawMapFit(*canvas, 0, MAP_Y0, w, 160, mapSel, cfg.homeColor565(), blink);
+    else alerts.drawMapFit(*canvas, 0, MAP_Y0, w, mapH, mapSel, cfg.homeColor565(), blink);
     if (mapSel < 0) {
         if (mapZoomed) return;
         // the card lives below the map: clear it, the map does not cover those rows
-        const int mapBottom = MAP_Y0 + (mapZoomed ? MAP_UA_H : 160);
+        const int mapBottom = MAP_Y0 + (mapZoomed ? MAP_UA_H : mapH);
         canvas->fillRect(0, mapBottom, w, h - mapBottom, gClearColor);
         drawHomeRegionStatus(0, MAP_Y0);
         alerts.drawLegend(*canvas, w / 2, h - 24);
@@ -211,7 +220,7 @@ void drawAlertsPortrait() {
     static const char* LV[] = {"Спокій", "Загроза", "Тривога"};
     static const uint16_t LC[] = {C_GREEN, C_YELLOW, C_RED};
     uint8_t lv = alerts.level[mapSel];
-    const int cardTop = MAP_Y0 + 180, cardW = w - 24;
+    const int cardW = w - 24;
     canvas->fillRoundRect(12, cardTop, cardW, 62, 10, 0x18C3);
     canvas->drawRoundRect(12, cardTop, cardW, 62, 10, mapZoomed ? 0x8410 : 0x4208);
     canvas->fillCircle(26, cardTop + 16, 5, LC[lv]);

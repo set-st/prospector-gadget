@@ -22,11 +22,12 @@ enum : uint32_t {
     CH_BUZZER = 128, // buzzer pin
     CH_ANY = 256,
     CH_OUTAGES = 512, // outages source / interval
+    CH_HW = 1024,     // custom board: display/touch/sensor pins (reboot)
 };
 
 // The S2 frame buffer is fixed at 280x240, so only half turns keep its layout
 inline bool validRotation(int deg) {
-#ifdef BOARD_CYD
+#if defined(BOARD_CYD) || defined(BOARD_CUSTOM)
     return deg == 0 || deg == 90 || deg == 180 || deg == 270;
 #else
     return deg == 0 || deg == 180;
@@ -74,6 +75,17 @@ struct Settings {
     String outagesUrl = OUTAGES_API_URL;
     String outagesKey = "";
     int outagesInterval = OUTAGES_INTERVAL_MS / 1000;
+#ifdef BOARD_CUSTOM
+    // hardware configuration (Prospector Custom; changed pins/display need a reboot)
+    int displayType = 0;      // 0 = ILI9341 320x240 (CYD), 1 = ILI9488 480x320 (MKS TS35-R), 2 = ST7789 320x240 (CYD clone)
+    int tftSck = TFT_SCK, tftMosi = TFT_MOSI, tftMiso = TFT_MISO;
+    int tftCs = TFT_CS, tftDc = TFT_DC, tftRst = TFT_RST, tftBl = TFT_BL;
+    int touchType = 1;        // 0 = none, 1 = XPT2046
+    int touchCs = XPT_CS, touchIrq = XPT_IRQ;
+    int sensorType = 0;       // 0 = none, 1 = LDR, 2 = APDS9960 (I2C)
+    int ldrPin = LDR_PIN;
+    int i2cSda = I2C_SDA, i2cScl = I2C_SCL;
+#endif
     // buzzer (passive piezo on a free GPIO; -1 = none)
     int buzzerPin = BUZZER_PIN_DEFAULT;
     int buzzerVolume = 60;           // %
@@ -136,6 +148,14 @@ struct Settings {
             z.add(tapZones[i].h);
             z.add(tapZones[i].action);
         }
+#ifdef BOARD_CUSTOM
+        o["display_type"] = displayType;
+        o["tft_sck"] = tftSck; o["tft_mosi"] = tftMosi; o["tft_miso"] = tftMiso;
+        o["tft_cs"] = tftCs; o["tft_dc"] = tftDc; o["tft_rst"] = tftRst; o["tft_bl"] = tftBl;
+        o["touch_type"] = touchType; o["touch_cs"] = touchCs; o["touch_irq"] = touchIrq;
+        o["sensor_type"] = sensorType; o["ldr_pin"] = ldrPin;
+        o["i2c_sda"] = i2cSda; o["i2c_scl"] = i2cScl;
+#endif
         o["outages_url"] = outagesUrl;
         o["outages_key_set"] = outagesKey.length() > 0;
         if (secrets) o["outages_key"] = outagesKey;
@@ -223,6 +243,23 @@ struct Settings {
         }
         if (o["home_color"].is<const char*>() && strlen(o["home_color"].as<const char*>()) == 7 &&
             o["home_color"].as<const char*>()[0] == '#' && str(o, "home_color", homeColor)) ch |= CH_ANY;
+#ifdef BOARD_CUSTOM
+        if (num(o, "display_type", displayType, 0, 2)) ch |= CH_HW;
+        if (num(o, "tft_sck", tftSck, 0, 48)) ch |= CH_HW;
+        if (num(o, "tft_mosi", tftMosi, 0, 48)) ch |= CH_HW;
+        if (num(o, "tft_miso", tftMiso, -1, 48)) ch |= CH_HW;
+        if (num(o, "tft_cs", tftCs, 0, 48)) ch |= CH_HW;
+        if (num(o, "tft_dc", tftDc, 0, 48)) ch |= CH_HW;
+        if (num(o, "tft_rst", tftRst, -1, 48)) ch |= CH_HW;
+        if (num(o, "tft_bl", tftBl, -1, 48)) ch |= CH_HW;
+        if (num(o, "touch_type", touchType, 0, 1)) ch |= CH_HW;
+        if (num(o, "touch_cs", touchCs, 0, 48)) ch |= CH_HW;
+        if (num(o, "touch_irq", touchIrq, -1, 48)) ch |= CH_HW;
+        if (num(o, "sensor_type", sensorType, 0, 2)) ch |= CH_HW;
+        if (num(o, "ldr_pin", ldrPin, -1, 48)) ch |= CH_HW;
+        if (num(o, "i2c_sda", i2cSda, 0, 48)) ch |= CH_HW;
+        if (num(o, "i2c_scl", i2cScl, 0, 48)) ch |= CH_HW;
+#endif
         if (str(o, "outages_url", outagesUrl)) ch |= CH_OUTAGES;
         if (num(o, "outages_interval", outagesInterval, 30, 3600)) ch |= CH_OUTAGES;
         if (secret(o, "outages_key", outagesKey)) ch |= CH_OUTAGES;

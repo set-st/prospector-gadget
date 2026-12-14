@@ -27,7 +27,11 @@ enum AlertLevel : uint8_t { ALERT_NONE = 0, ALERT_YELLOW = 1, ALERT_RED = 2 };
 #define C_BORDER  0x18E3   // oblast borders and country outline
 #define C_NODATA  0x4A49   // Crimea, Sevastopol: not in the feed
 
-extern uint16_t gMapRowBuf[320];   // shared map row staging buffer (defined in main.cpp)
+#ifdef BOARD_CUSTOM
+extern uint16_t gMapRowBuf[512];
+#else
+extern uint16_t gMapRowBuf[320];
+#endif
 
 class AlertsData {
 public:
@@ -167,8 +171,8 @@ public:
         static const uint16_t fill[3] = {C_GREEN, C_YELLOW, C_RED};
         static const uint16_t line[3] = {0x0320, 0xB4A0, 0x9800};   // raion borders, darker
         int noData1 = oblastIndex("UA-40"), noData2 = oblastIndex("UA-43");
-#ifdef BOARD_CYD
-        // CYD: stage each map row in a small RAM buffer and push one row bitmap.
+#if defined(BOARD_CYD) || defined(BOARD_CUSTOM)
+        // CYD/custom direct: stage each map row in a small RAM buffer and push one row bitmap.
         // (10k individual drawFastHLine calls took ~300 ms and were visibly slow.)
         uint16_t* row = gMapRowBuf;
         int x = 0, y = 0, curY = -1;
@@ -333,7 +337,7 @@ public:
         zoomX0 = constrain(cx - cw / 2, 0, MAP_Z_W - cw);
         zoomY0 = constrain(cy - ch / 2, 0, MAP_Z_H - ch);
         int noData1 = oblastIndex("UA-40"), noData2 = oblastIndex("UA-43");
-#ifdef BOARD_CYD
+#if defined(BOARD_CYD) || defined(BOARD_CUSTOM)
         uint16_t* row = gMapRowBuf;
         for (int sy = 0; sy < ch; sy++) {
             for (int k = 0; k < cw; k++) row[k] = C_BLACK;

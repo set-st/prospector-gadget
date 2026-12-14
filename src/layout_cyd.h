@@ -42,7 +42,14 @@ void drawInfoPage() {
     text("Світло: " + (isnan(ambientLight) ? String("--") : String((int)ambientLight)), left, y, roboto_25, C_WHITE);
     y += step;
     clearLineCyd(left, y, w - left - 16, roboto_25);
-    text("LDR: " + (ldrRaw >= 0 ? String(ldrRaw) : String("--")), left, y, roboto_25, C_WHITE);
+#ifdef BOARD_CUSTOM
+    String sensorLine = cfg.sensorType == 2
+        ? "Близкість: " + (isnan(proximity) ? String("--") : String((int)proximity))
+        : "LDR: " + (ldrRaw >= 0 ? String(ldrRaw) : String("--"));
+#else
+    String sensorLine = "LDR: " + (ldrRaw >= 0 ? String(ldrRaw) : String("--"));
+#endif
+    text(sensorLine, left, y, roboto_25, C_WHITE);
     y += step;
     clearLineCyd(left, y, w - left - 16, roboto_25);
     text("Wi-Fi: " + String(WiFi.RSSI()) + " dBm", left, y, roboto_25, C_WHITE);
