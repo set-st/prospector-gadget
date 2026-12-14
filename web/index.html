@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="prospector-build" content="__BUILD_VERSION__">
 <title>Prospector</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Crect x='1' y='3' width='18' height='14' rx='4' fill='%23171717' stroke='%23f5a568' stroke-width='1.6'/%3E%3Ccircle cx='12.5' cy='9' r='2.4' fill='%23e80000'/%3E%3C/svg%3E">
 <style>
@@ -370,6 +371,7 @@ let OUT_REGIONS=[], OUT_LOADING=false;
 const OBL={'UA-05':'Вінницька','UA-07':'Волинська','UA-09':'Луганська','UA-12':'Дніпропетровська','UA-14':'Донецька','UA-18':'Житомирська','UA-21':'Закарпатська','UA-23':'Запорізька','UA-26':'Івано-Франківська','UA-30':'м. Київ','UA-32':'Київська','UA-35':'Кіровоградська','UA-40':'м. Севастополь','UA-43':'АР Крим','UA-46':'Львівська','UA-48':'Миколаївська','UA-51':'Одеська','UA-53':'Полтавська','UA-56':'Рівненська','UA-59':'Сумська','UA-61':'Тернопільська','UA-63':'Харківська','UA-65':'Херсонська','UA-68':'Хмельницька','UA-71':'Черкаська','UA-74':'Чернівецька','UA-77':'Чернігівська'};
 const TZ=[['Київ','EET-2EEST,M3.5.0/3,M10.5.0/4'],['Варшава, Берлін, Прага','CET-1CEST,M3.5.0,M10.5.0/3'],['Лондон, Лісабон','GMT0BST,M3.5.0/1,M10.5.0'],['Стамбул','<+03>-3'],['UTC','UTC0']];
 const LV=['Спокій','Загроза','Тривога'];
+const BUILD_VER=(document.querySelector('meta[name="prospector-build"]')||{}).content||'1';
 let S={},ST={},view='';
 
 async function api(path,opt){const r=await fetch(path,opt);if(!r.ok)throw new Error(r.status+' '+r.statusText);return r}
@@ -698,7 +700,7 @@ let M=null,LVL='',hover=-1;
 const COL=[[0,148,0],[255,200,0],[232,0,0]],LINE=[[0,100,0],[180,148,0],[152,0,0]];
 async function loadMap(){
   if(M)return;
-  const [h,bin]=await Promise.all([getJ('/api/hromadas'),api('/api/map').then(r=>r.arrayBuffer())]);
+  const [h,bin]=await Promise.all([getJ('/api/hromadas?v='+BUILD_VER),api('/api/map?v='+BUILD_VER).then(r=>r.arrayBuffer())]);
   const b=new Uint8Array(bin),pix=new Uint16Array(h.w*h.h);let p=0;
   for(let i=0;i+2<b.length;i+=3){const v=b[i]|b[i+1]<<8;pix.fill(v,p,p+b[i+2]);p+=b[i+2]}
   const nd=new Set(['UA-40','UA-43'].map(c=>h.oblasts.indexOf(c)));
@@ -710,15 +712,16 @@ async function loadMap(){
   fillOblasts();
 }
 let blink=false;setInterval(()=>{blink=!blink;if(view==='alerts'&&M&&ST.alerts&&ST.alerts.home>=0&&+(LVL[ST.alerts.home]||0))drawMap()},1000);
-function raionLvMap(){const o=new Uint8Array((M.raions&&M.raions.length)||256);for(let k=0;k<M.list.length;k++){const lv=+(LVL[k]||0);if(!lv)continue;const r=M.raion[k]||0;if(r<o.length&&lv>o[r])o[r]=lv}return o}
+function hasRaions(){return !!(M&&M.raion&&M.raions&&M.raion.length===M.list.length&&M.raions.length)}
+function raionLvMap(){if(!hasRaions())return null;const o=new Uint8Array(M.raions.length);for(let k=0;k<M.list.length;k++){const lv=+(LVL[k]||0);if(!lv)continue;const r=M.raion[k]||0;if(r<o.length&&lv>o[r])o[r]=lv}return o}
 function drawMap(){
   if(!M)return;const show=!!S.show_hromadas,homeIdx=ST.alerts?ST.alerts.home:-1,hc=(S.home_color||'#2f8cff').slice(1),homeRgb=[0,2,4].map(i=>parseInt(hc.substr(i,2),16));const S3=3,c=$('#map');c.width=M.w*S3;c.height=M.h*S3;
-  const rLv=show?null:raionLvMap(),homeLv=homeIdx>=0?+(LVL[homeIdx]||0):0;
+  const rLv=show?null:raionLvMap(),useHr=show||!rLv,homeLv=homeIdx>=0?+(LVL[homeIdx]||0):0;
   const off=new OffscreenCanvas(M.w,M.h),og=off.getContext('2d'),img=og.createImageData(M.w,M.h),d=img.data;
-  for(let i=0;i<M.pix.length;i++){const v=M.pix[i];if(!v)continue;const k=(v&0xfff)-1,o=M.list[k][0],lv=show?+(LVL[k]||0):rLv[M.raion[k]||0],nd=M.nd.has(o);
+  for(let i=0;i<M.pix.length;i++){const v=M.pix[i];if(!v)continue;const k=(v&0xfff)-1,o=M.list[k][0],lv=useHr?+(LVL[k]||0):rLv[M.raion[k]||0],nd=M.nd.has(o);
     let c3=v&0x8000?[24,28,24]:nd?(v&0x4000?[50,50,50]:[74,74,74]):(v&0x4000?LINE[lv]:COL[lv]);
     if(k===homeIdx&&!(v&0x8000))c3=(homeLv&&blink)?COL[homeLv]:homeRgb;
-    if(show&&k===hover&&!(v&0x8000))c3=c3.map(x=>Math.min(255,x+70));
+    if(useHr&&k===hover&&!(v&0x8000))c3=c3.map(x=>Math.min(255,x+70));
     d[i*4]=c3[0];d[i*4+1]=c3[1];d[i*4+2]=c3[2];d[i*4+3]=255}
   og.putImageData(img,0,0);const g=c.getContext('2d');g.imageSmoothingEnabled=false;g.drawImage(off,0,0,c.width,c.height);
   const home=ST.alerts?ST.alerts.home:-1;
@@ -732,14 +735,16 @@ function bindMap(){
   const c=$('#map'),tip=$('#tip');
   c.onmousemove=e=>{if(!M)return;const k=mapAt(e);if(k!==hover){hover=k;drawMap()}
     if(k<0){tip.style.display='none';return}
-    if(!S.show_hromadas){const r=M.raion[k]||0,lv=raionLvMap()[r];tip.innerHTML=`${esc((M.raions||[])[r]||'Район')} · ${esc(OBL[M.list[k][0]]||'')} <span class="tag ${'gyr'[lv]}">${LV[lv]}</span>`}
+    const rm=!S.show_hromadas?raionLvMap():null;
+    if(rm){const r=M.raion[k]||0,lv=rm[r];tip.innerHTML=`${esc((M.raions||[])[r]||'Район')} · ${esc(OBL[M.list[k][0]]||'')} <span class="tag ${'gyr'[lv]}">${LV[lv]}</span>`}
     else{const lv=+(LVL[k]||0);tip.innerHTML=`${esc(hName(k))} <span class="tag ${'gyr'[lv]}">${LV[lv]}</span>`}
     tip.style.display='block';
     const br=c.parentNode.getBoundingClientRect();let x=e.clientX-br.left+14;if(x+tip.offsetWidth>br.width)x=e.clientX-br.left-tip.offsetWidth-14;
     tip.style.left=x+'px';tip.style.top=(e.clientY-br.top+14)+'px'};
   c.onmouseleave=()=>{tip.style.display='none';hover=-1;drawMap()};
   c.onclick=e=>{const k=mapAt(e);if(k<0)return;
-    if(!S.show_hromadas){const r=M.raion[k]||0,lv=raionLvMap()[r];$('#pick').innerHTML=`<span><b>${esc((M.raions||[])[r]||'Район')}</b> <span class="lbl">${esc(OBL[M.list[k][0]]||'')}</span> <span class="tag ${'gyr'[lv]}">${LV[lv]}</span></span><span class="lbl">Увімкніть «Громади», щоб вибрати домашню</span>`;return}
+    const rm=!S.show_hromadas?raionLvMap():null;
+    if(rm){const r=M.raion[k]||0,lv=rm[r];$('#pick').innerHTML=`<span><b>${esc((M.raions||[])[r]||'Район')}</b> <span class="lbl">${esc(OBL[M.list[k][0]]||'')}</span> <span class="tag ${'gyr'[lv]}">${LV[lv]}</span></span><span class="lbl">Увімкніть «Громади», щоб вибрати домашню</span>`;return}
     const lv=+(LVL[k]||0);
     $('#pick').innerHTML=`<span><b>${esc(M.list[k][1])}</b> <span class="lbl">${esc(OBL[M.ob[M.list[k][0]]]||'')}</span> <span class="tag ${'gyr'[lv]}">${LV[lv]}</span></span>`+
       (k===ST.alerts.home?'<span class="lbl">домашня громада</span>':`<button class="btn pri" onclick="setHome(${k})">Зробити домашньою</button>`)};

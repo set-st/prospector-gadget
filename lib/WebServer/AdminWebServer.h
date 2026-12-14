@@ -513,7 +513,7 @@ private:
     static void handleHromadas() {
         if (!guard()) return;
         auto& s = *gWebServer;
-        s.sendHeader("Cache-Control", "max-age=86400");
+        s.sendHeader("Cache-Control", "no-cache");
         s.setContentLength(CONTENT_LENGTH_UNKNOWN);
         s.send(200, "application/json", "");
         String chunk = "{\"w\":" + String(MAP_UA_W) + ",\"h\":" + String(MAP_UA_H) + ",\"oblasts\":[";
@@ -570,7 +570,7 @@ private:
     // RLE map: (lo, hi, count) triples, value = hromada index + 1 | 0x8000 oblast border | 0x4000 raion border
     static void handleMap() {
         if (!guard()) return;
-        gWebServer->sendHeader("Cache-Control", "max-age=86400");
+        gWebServer->sendHeader("Cache-Control", "no-cache");
         gWebServer->setContentLength(MAP_UA_RLE_LEN);
         gWebServer->send(200, "application/octet-stream", "");
         gWebServer->client().write(MAP_UA_RLE, MAP_UA_RLE_LEN);
