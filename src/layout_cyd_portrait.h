@@ -10,45 +10,98 @@ static bool pageNeedsDraw(uint32_t key) {
     return true;
 }
 
-// The map only changes when the alert data, the tapped hromada, the zoom, the minute (card duration)
-// or the home blink changes.
+static uint32_t hashMix(uint32_t h, uint32_t v) { return (h ^ v) * 16777619u; }
+
+// The map only changes when the alert levels/home/selection/zoom/home colour or the home blink
+// change. Do NOT key on alerts.updatedAt: a poll with unchanged levels must not redraw 300 ms of map.
 static bool mapNeedsDraw() {
     bool blinkMatters = alerts.home >= 0 && alerts.level[alerts.home] != 0;
     bool blinkOn = blinkMatters && ((millis() / 1000) & 1);
-    uint32_t key = (uint32_t)alerts.updatedAt * 2654435761u;
-    key ^= (uint32_t)(mapSel + 1) << 8;
-    key ^= (uint32_t)(time(nullptr) / 60) << 16;
-    key ^= (mapZoomed ? 0x1u : 0u) | (blinkOn ? 0x2u : 0u);
+    uint32_t key = 2166136261u;
+    key = hashMix(key, alerts.valid ? 1u : 0u);
+    if (!alerts.valid) key = hashMix(key, (uint32_t)alerts.lastHttpCode);
+    for (int i = 0; i < MAP_UA_HROMADAS; i++)
+        key = hashMix(key, (uint32_t)alerts.level[i] + 1u);
+    key = hashMix(key, (uint32_t)(alerts.home + 1));
+    key = hashMix(key, (uint32_t)cfg.homeColor565());
+    key = hashMix(key, (uint32_t)(mapSel + 1));
+    key = hashMix(key, mapZoomed ? 1u : 0u);
+    key = hashMix(key, blinkOn ? 1u : 0u);
+    if (mapSel >= 0) {
+        key = hashMix(key, (uint32_t)(time(nullptr) / 60));   // card duration
+        key = hashMix(key, (uint32_t)alerts.since[mapSel]);
+    }
     return pageNeedsDraw(key);
 }
 
-// The forecast changes with the weather fetch, the detail switch and the minute (times, days).
+// The forecast changes with the weather fetch, the detail switch and the day (weekday labels).
 static bool weatherNeedsDraw() {
     uint32_t key = (uint32_t)weather.updatedAt * 2654435761u;
-    key ^= (uint32_t)(time(nullptr) / 60) << 16;
+    key ^= (uint32_t)(time(nullptr) / 86400);
     key ^= (wxDetail ? 0x1u : 0u) | (weather.valid ? 0x2u : 0u);
     return pageNeedsDraw(key);
 }
 
+// Outages: redraw when schedule content or the minute marker changes, not on every render tick.
+static bool outagesNeedsDraw() {
+    uint32_t key = 2166136261u;
+    key = hashMix(key, outages.valid ? 1u : 0u);
+    key = hashMix(key, (uint32_t)outages.lastHttpCode);
+    key = hashMix(key, (uint32_t)outages.slotCount);
+    key = hashMix(key, (uint32_t)outages.tomorrowCount);
+    key = hashMix(key, (uint32_t)outages.updatedEpoch);
+    key = hashMix(key, (uint32_t)(time(nullptr) / 60));
+    for (int i = 0; i < outages.slotCount && i < 48; i++)
+        key = hashMix(key, (uint32_t)outages.status[i] + 1u);
+    for (int i = 0; i < outages.tomorrowCount && i < 48; i++)
+        key = hashMix(key, (uint32_t)outages.tomorrowStatus[i] + 1u);
+    for (int i = 0; i < outages.slotCount && i < 48; i++) {
+        key = hashMix(key, (uint32_t)outages.label[i].length());
+        for (size_t k = 0; k < outages.label[i].length(); k++) key = hashMix(key, (uint8_t)outages.label[i][k]);
+    }
+    auto hashStr = [&](const String& v) {
+        for (size_t i = 0; i < v.length(); i++) key = hashMix(key, (uint8_t)v[i]);
+    };
+    hashStr(outages.group);
+    hashStr(outages.region);
+    hashStr(outages.nextStart);
+    hashStr(outages.nextEnd);
+    key = hashMix(key, (uint32_t)(outages.outageHours * 10));
+    key = hashMix(key, outages.nextActive ? 1u : 0u);
+    return pageNeedsDraw(key);
+}
+
+static void clearLineCyd(int x, int y, int w, const AAFont& f) {
+    canvas->fillRect(x, y - f.ascent - 1, w, f.lineHeight + 2, gClearColor);
+}
+
 void drawInfoPortrait() {
+    int w = canvas->width();
+    clearLineCyd(16, 48, w - 32, roboto_bold_20);
     text(timeString("%H:%M:%S"), 16, 48, roboto_bold_20, C_BLUE);
     const int step = 46;
     int y = 92;
+    clearLineCyd(16, y, w - 32, roboto_25);
     text("Світло: " + (isnan(ambientLight) ? String("--") : String((int)ambientLight)), 16, y, roboto_25, C_WHITE);
     y += step;
-    text("Близькість: " + (isnan(proximity) ? String("--") : String((int)proximity)), 16, y, roboto_25, C_WHITE);
+    clearLineCyd(16, y, w - 32, roboto_25);
+    text("LDR: " + (ldrRaw >= 0 ? String(ldrRaw) : String("--")), 16, y, roboto_25, C_WHITE);
     y += step;
+    clearLineCyd(16, y, w - 32, roboto_25);
     text("Wi-Fi: " + String(WiFi.RSSI()) + " dBm", 16, y, roboto_25, C_WHITE);
     y += step;
+    clearLineCyd(16, y, w - 32, roboto_25);
     String ip = apMode ? "AP " + WiFi.softAPIP().toString() : WiFi.localIP().toString();
     text("IP: " + ip, 16, y, roboto_25, C_WHITE);
     y += step;
+    clearLineCyd(16, y, w - 32, roboto_14);
     String age = alerts.valid ? String((millis() - alerts.updatedAt) / 1000) + " с тому" : String("ще немає");
     text("Тривоги оновлено: " + age, 16, y, roboto_14, C_GRAY);
 }
 
 void drawOutagesPortrait() {
     int w = canvas->width();
+    if (!outagesNeedsDraw()) return;
     if (!outages.valid) {
         text("Завантаження...", w / 2, 160, roboto_25, C_GRAY, CENTER);
         if (outages.lastHttpCode != 0)
@@ -57,7 +110,9 @@ void drawOutagesPortrait() {
     }
     String title = outages.group;
     if (outages.region.length()) title += " · " + outages.region;
+    clearLineCyd(14, 48, w - 28, roboto_14);
     text(title, 14, 48, roboto_14, C_GRAY);
+    clearLineCyd(14, 68, w - 28, roboto_14);
     text("Без світла: " + String(outages.outageHours, 1) + " год", 14, 68, roboto_14, C_WHITE);
     if (timeValid()) text(timeString("%H:%M"), w - 14, 68, roboto_14, C_YELLOW, RIGHT);
 
@@ -71,6 +126,7 @@ void drawOutagesPortrait() {
         int x2 = left + (int)((i + 1) * bw) - 1;
         canvas->fillRect(x, top, max(1, x2 - x), height, color);
     }
+    canvas->fillRect(left, top + height + 4, width, 4, gClearColor);
     if (outages.tomorrowCount > 0) {
         const int stripTop = top + height + 4, stripH = 4;
         int m = outages.tomorrowCount;
@@ -107,6 +163,7 @@ void drawOutagesPortrait() {
         next = (outages.nextActive ? "Зараз " : "Наступне ") + outages.nextStart;
         if (outages.nextEnd.length()) next += "–" + outages.nextEnd;
     }
+    clearLineCyd(14, 270, w - 28, roboto_14);
     text(next, 14, 270, roboto_14, outages.nextActive ? C_RED : C_WHITE);
 
     String upd;
@@ -124,6 +181,7 @@ void drawOutagesPortrait() {
         upd = age <= 0 ? "Оновлено щойно" : "Оновлено " + String(age) + " хв тому";
         if (age > stale) updColor = C_YELLOW;
     }
+    clearLineCyd(14, 296, w - 28, roboto_14);
     text(upd, 14, 296, roboto_14, updColor);
 }
 
@@ -137,12 +195,14 @@ void drawAlertsPortrait() {
         return;
     }
     bool blink = (millis() / 1000) & 1;
+    if (mapSel < 0) canvas->fillRect(12, MAP_Y0 + 180, w - 24, 62, gClearColor);
     if (mapZoomed) alerts.drawZoom(*canvas, mapSel, cfg.homeColor565(), blink);
-    else alerts.drawMap(*canvas, MAP_X0, MAP_Y0, mapSel, cfg.homeColor565(), blink);
+    else alerts.drawMapFit(*canvas, 0, MAP_Y0, w, 160, mapSel, cfg.homeColor565(), blink);
     if (mapSel < 0) {
         if (mapZoomed) return;
         // the card lives below the map: clear it, the map does not cover those rows
-        canvas->fillRect(0, MAP_Y0 + MAP_UA_H, w, h - (MAP_Y0 + MAP_UA_H), gClearColor);
+        const int mapBottom = MAP_Y0 + (mapZoomed ? MAP_UA_H : 160);
+        canvas->fillRect(0, mapBottom, w, h - mapBottom, gClearColor);
         alerts.drawLegend(*canvas, w / 2, h - 24);
         return;
     }
@@ -225,8 +285,8 @@ void drawWeatherPortrait(uint16_t bg) {
         time_t t = now + i * 86400L;
         struct tm tm;
         localtime_r(&t, &tm);
-        drawWeatherIcon(*canvas, cx, 262, 12, weather.days[i].code, true, bg);
-        text(timeValid() ? DOW[tm.tm_wday] : "--", cx, 292, roboto_14, C_WHITE, CENTER);
-        text(fmtDeg(weather.days[i].tmax) + " " + fmtDeg(weather.days[i].tmin), cx, 310, roboto_14, C_GRAY, CENTER);
+        drawWeatherIcon(*canvas, cx, 256, 12, weather.days[i].code, true, bg);
+        text(timeValid() ? DOW[tm.tm_wday] : "--", cx, 286, roboto_14, C_WHITE, CENTER);
+        text(fmtDeg(weather.days[i].tmax) + " " + fmtDeg(weather.days[i].tmin), cx, 304, roboto_14, C_GRAY, CENTER);
     }
 }

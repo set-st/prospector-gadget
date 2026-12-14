@@ -27,6 +27,8 @@ enum AlertLevel : uint8_t { ALERT_NONE = 0, ALERT_YELLOW = 1, ALERT_RED = 2 };
 #define C_BORDER  0x18E3   // oblast borders and country outline
 #define C_NODATA  0x4A49   // Crimea, Sevastopol: not in the feed
 
+extern uint16_t gMapRowBuf[320];   // shared map row staging buffer (defined in main.cpp)
+
 class AlertsData {
 public:
     uint8_t level[MAP_UA_HROMADAS] = {};   // AlertLevel per hromada
@@ -155,6 +157,45 @@ public:
         static const uint16_t fill[3] = {C_GREEN, C_YELLOW, C_RED};
         static const uint16_t line[3] = {0x0320, 0xB4A0, 0x9800};   // raion borders, darker
         int noData1 = oblastIndex("UA-40"), noData2 = oblastIndex("UA-43");
+#ifdef BOARD_CYD
+        // CYD: stage each map row in a small RAM buffer and push one row bitmap.
+        // (10k individual drawFastHLine calls took ~300 ms and were visibly slow.)
+        uint16_t* row = gMapRowBuf;
+        int x = 0, y = 0, curY = -1;
+        auto flushRow = [&](int yy) {
+            if (yy >= 0 && yy < MAP_UA_H)
+                g.drawRGBBitmap(x0, y0 + yy, row, MAP_UA_W, 1);
+        };
+        for (int i = 0; i < MAP_UA_RLE_LEN; i += 3) {
+            uint16_t v = MAP_UA_RLE[i] | (MAP_UA_RLE[i + 1] << 8);
+            int n = MAP_UA_RLE[i + 2];
+            uint16_t c = 0;
+            if (v) {
+                int hi = (v & 0x0FFF) - 1;
+                int ob = MAP_UA_HROMADA[hi].oblast;
+                uint8_t lv = level[hi];
+                bool nd = (ob == noData1 || ob == noData2);
+                if (v & 0x8000) c = C_BORDER;
+                else if (v & 0x4000) c = nd ? 0x31A6 : line[lv];
+                else c = nd ? C_NODATA : fill[lv];
+                if (hi == home && !(v & 0x8000) && !(blink && lv)) c = homeColor;
+                if (hi == sel && !(v & 0x8000)) c = 0xFFFF;
+            }
+            while (n > 0) {
+                int seg = min(n, MAP_UA_W - x);
+                if (y != curY) {
+                    if (curY >= 0) flushRow(curY);
+                    for (int k = 0; k < MAP_UA_W; k++) row[k] = C_BLACK;
+                    curY = y;
+                }
+                if (v) for (int k = 0; k < seg; k++) row[x + k] = c;
+                x += seg;
+                n -= seg;
+                if (x == MAP_UA_W) { x = 0; y++; }
+            }
+        }
+        flushRow(curY);
+#else
         uint16_t* buf = frameBuffer(g);
         int cw = g.width(), ch = g.height();
         int x = 0, y = 0;
@@ -185,11 +226,70 @@ public:
                 if (x == MAP_UA_W) { x = 0; y++; }
             }
         }
+#endif
         // the home hromada is only a few pixels here: mark its centre
         if (homePx >= 0) {
             uint16_t mc = (blink && home >= 0 && level[home]) ? fill[level[home]] : homeColor;
             g.fillCircle(x0 + homePx, y0 + homePy, 5, C_BLACK);
             g.fillCircle(x0 + homePx, y0 + homePy, 3, mc);
+        }
+    }
+
+    // Scaled map for narrow screens (e.g. CYD portrait 240x160 from the 252x168 raster).
+    // Only used for the unzoomed map: touch on that view only zooms the whole country.
+    void drawMapFit(Canvas& g, int x0, int y0, int tw, int th, int sel = -1,
+                    uint16_t homeColor = C_BLUE, bool blink = false) const {
+        if (tw <= 0 || th <= 0) return;
+        static const uint16_t fill[3] = {C_GREEN, C_YELLOW, C_RED};
+        static const uint16_t line[3] = {0x0320, 0xB4A0, 0x9800};
+        int noData1 = oblastIndex("UA-40"), noData2 = oblastIndex("UA-43");
+        uint16_t* row = gMapRowBuf;
+        int x = 0, y = 0, curTy = -1;
+        auto flushRow = [&](int ty) {
+            if (ty >= 0 && ty < th) g.drawRGBBitmap(x0, y0 + ty, row, tw, 1);
+        };
+        for (int i = 0; i < MAP_UA_RLE_LEN; i += 3) {
+            uint16_t v = MAP_UA_RLE[i] | (MAP_UA_RLE[i + 1] << 8);
+            int n = MAP_UA_RLE[i + 2];
+            uint16_t c = 0;
+            if (v) {
+                int hi = (v & 0x0FFF) - 1;
+                int ob = MAP_UA_HROMADA[hi].oblast;
+                uint8_t lv = level[hi];
+                bool nd = (ob == noData1 || ob == noData2);
+                if (v & 0x8000) c = C_BORDER;
+                else if (v & 0x4000) c = nd ? 0x31A6 : line[lv];
+                else c = nd ? C_NODATA : fill[lv];
+                if (hi == home && !(v & 0x8000) && !(blink && lv)) c = homeColor;
+                if (hi == sel && !(v & 0x8000)) c = 0xFFFF;
+            }
+            while (n > 0) {
+                int seg = min(n, MAP_UA_W - x);
+                int ty = y * th / MAP_UA_H;
+                if (ty != curTy) {
+                    if (curTy >= 0) flushRow(curTy);
+                    for (int k = 0; k < tw; k++) row[k] = C_BLACK;
+                    curTy = ty;
+                }
+                if (v) {
+                    int tx0 = x * tw / MAP_UA_W;
+                    int tx1 = (x + seg) * tw / MAP_UA_W;
+                    if (tx1 <= tx0) tx1 = tx0 + 1;
+                    tx1 = min(tx1, tw);
+                    for (int k = tx0; k < tx1; k++) row[k] = c;
+                }
+                x += seg;
+                n -= seg;
+                if (x == MAP_UA_W) { x = 0; y++; }
+            }
+        }
+        flushRow(curTy);
+        if (homePx >= 0) {
+            uint16_t mc = (blink && home >= 0 && level[home]) ? fill[level[home]] : homeColor;
+            int hx = x0 + homePx * tw / MAP_UA_W;
+            int hy = y0 + homePy * th / MAP_UA_H;
+            g.fillCircle(hx, hy, 5, C_BLACK);
+            g.fillCircle(hx, hy, 3, mc);
         }
     }
 
@@ -223,6 +323,34 @@ public:
         zoomX0 = constrain(cx - cw / 2, 0, MAP_Z_W - cw);
         zoomY0 = constrain(cy - ch / 2, 0, MAP_Z_H - ch);
         int noData1 = oblastIndex("UA-40"), noData2 = oblastIndex("UA-43");
+#ifdef BOARD_CYD
+        uint16_t* row = gMapRowBuf;
+        for (int sy = 0; sy < ch; sy++) {
+            for (int k = 0; k < cw; k++) row[k] = C_BLACK;
+            const uint8_t* t = MAP_Z_RLE + 3 * MAP_Z_ROW[zoomY0 + sy];
+            int x = 0, x1 = zoomX0 + cw;
+            while (x < x1) {
+                uint16_t v = t[0] | (t[1] << 8);
+                int n = t[2];
+                t += 3;
+                int a = max(x, zoomX0), b = min(x + n, x1);
+                x += n;
+                if (a >= b || !v) continue;
+                int hi = (v & 0x0FFF) - 1;
+                int ob = MAP_UA_HROMADA[hi].oblast;
+                uint8_t lv = level[hi];
+                uint16_t c = (ob == noData1 || ob == noData2) ? C_NODATA : fill[lv];
+                if (hi == home && !(blink && lv)) c = homeColor;
+                if (hi == sel) c = ((c >> 1) & 0x7BEF) + 0x7BEF;
+                if (v & 0x8000) c = C_BLACK;
+                else if (v & 0x4000) c = shade(c, 110);
+                else if (v & 0x2000) c = shade(c, 175);
+                for (int k = a - zoomX0; k < b - zoomX0; k++) row[k] = c;
+            }
+            g.drawRGBBitmap(0, sy, row, cw, 1);
+        }
+        return;
+#else
         uint16_t* buf = frameBuffer(g);
         for (int sy = 0; sy < ch; sy++) {
             const uint8_t* t = MAP_Z_RLE + 3 * MAP_Z_ROW[zoomY0 + sy];
@@ -246,6 +374,7 @@ public:
                 fillRun(g, buf, cw, a - zoomX0, sy, b - a, c);
             }
         }
+#endif
     }
 
     // Hromada under canvas point (x, y) of the zoomed view, -1 if none

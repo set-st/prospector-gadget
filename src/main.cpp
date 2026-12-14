@@ -39,6 +39,7 @@ Adafruit_ST7789 tft(TFT_CS, TFT_DC, TFT_RST);
 #endif
 // SCREEN_W x SCREEN_H frame buffer on S2 (no flicker); on CYD the panel itself (no buffer fits)
 Canvas* canvas = nullptr;
+uint16_t gMapRowBuf[320];            // row staging for map/zoom drawing (see AlertsDisplay)
 Settings cfg;
 AlertsData alerts;
 OutagesData outages;
@@ -454,16 +455,28 @@ void render() {
     // except on the map page where red would hide the map.
     bool red = cfg.alarmBg && alarmActive() && currentPage != PAGE_ALERTS && currentPage != PAGE_OUTAGES;
 #ifdef BOARD_CYD
-    // full clear only when the page or the background changes; otherwise draw over the last frame
-    static int lastPage = -1;
-    static bool lastRed = false;
+    // Full clear only on real layout transitions, NOT on every data poll / redrawNow:
+    // filling 320x240 over SPI costs ~300 ms and was the visible periodic flash.
+    static int lastPage = -1, lastW = 0, lastH = 0, lastCalStep = CAL_IDLE;
+    static bool lastRed = false, lastOverlay = false, lastZoomed = false;
     gClearColor = red ? C_RED : C_BLACK;
-    if (frameClear || currentPage != lastPage || red != lastRed) {
+    bool overlay = millis() < tapZonesShowUntil;
+    bool full = currentPage != lastPage || red != lastRed || overlay != lastOverlay ||
+                canvas->width() != lastW || canvas->height() != lastH ||
+                calStep != lastCalStep ||
+                (currentPage == PAGE_ALERTS && mapZoomed != lastZoomed);
+    if (full) {
         canvas->fillScreen(gClearColor);
-        gPageKey = 0;                       // the screen is blank: the map must be drawn again
+        gPageKey = 0;                       // the screen is blank: pages must draw again
+        resetCydHeaderCache();
     }
     lastPage = currentPage;
     lastRed = red;
+    lastOverlay = overlay;
+    lastZoomed = mapZoomed;
+    lastW = canvas->width();
+    lastH = canvas->height();
+    lastCalStep = calStep;
 #else
     canvas->fillScreen(red ? C_RED : C_BLACK);
 #endif

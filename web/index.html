@@ -236,6 +236,8 @@ input[type=range]{accent-color:var(--acc);width:200px}
         <div class="legend"><span><i style="background:#009400"></i>Світло</span><span><i style="background:#e80000"></i>Відключення</span><span><i style="background:#4a4a4a"></i>Немає даних</span></div>
       </div>
       <div class="sec" id="o-src"><div class="hd"><b>Джерело</b><small>API агрегатора airmon з графіком відключень.</small></div>
+        <div class="row"><div class="l"><b>Область / місто</b><small>Список з airmon; від нього залежить список груп.</small></div><div class="v"><select id="oRegionSel"></select></div></div>
+        <div class="row"><div class="l"><b>Група відключень</b><small>Група графіка ДТЕК; змінює параметри region і group в адресі API.</small></div><div class="v"><select id="oGroupSel"></select></div></div>
         <div class="row"><div class="l"><b>Адреса API</b><small>Повний URL з region і group.</small></div><div class="v"><input type="text" data-k="outages_url"></div></div>
         <div class="row"><div class="l"><b>Ключ API</b><small>Для airmon ключ не потрібен; порожнє поле — залишити збережений.</small></div><div class="v"><input type="password" data-k="outages_key" placeholder="не потрібен" autocomplete="off"></div></div>
         <div class="row"><div class="l"><b>Інтервал оновлення</b><small>Сервер кешує графік, 60 с достатньо.</small></div><div class="v"><input type="number" data-k="outages_interval" min="30" max="3600"><span class="unit">с</span></div></div>
@@ -350,6 +352,7 @@ input[type=range]{accent-color:var(--acc);width:200px}
 <script>
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const PAGES=['Годинник','Інфо','Тривоги','Погода','Відключення'];
+let OUT_REGIONS=[], OUT_LOADING=false;
 const OBL={'UA-05':'Вінницька','UA-07':'Волинська','UA-09':'Луганська','UA-12':'Дніпропетровська','UA-14':'Донецька','UA-18':'Житомирська','UA-21':'Закарпатська','UA-23':'Запорізька','UA-26':'Івано-Франківська','UA-30':'м. Київ','UA-32':'Київська','UA-35':'Кіровоградська','UA-40':'м. Севастополь','UA-43':'АР Крим','UA-46':'Львівська','UA-48':'Миколаївська','UA-51':'Одеська','UA-53':'Полтавська','UA-56':'Рівненська','UA-59':'Сумська','UA-61':'Тернопільська','UA-63':'Харківська','UA-65':'Херсонська','UA-68':'Хмельницька','UA-71':'Черкаська','UA-74':'Чернівецька','UA-77':'Чернігівська'};
 const TZ=[['Київ','EET-2EEST,M3.5.0/3,M10.5.0/4'],['Варшава, Берлін, Прага','CET-1CEST,M3.5.0,M10.5.0/3'],['Лондон, Лісабон','GMT0BST,M3.5.0/1,M10.5.0'],['Стамбул','<+03>-3'],['UTC','UTC0']];
 const LV=['Спокій','Загроза','Тривога'];
@@ -475,6 +478,7 @@ function fillSettings(){
   $('#homeSw').style.background=S.home_color||'#2f8cff';if(M)drawMap();
   fillHome();
   renderPageButtons();
+  renderOutSelectors();
 }
 let deb={};
 function bind(){
@@ -500,6 +504,62 @@ function bind(){
   $('#dAuto').onchange=e=>save({auto_bright:e.target.checked});
   $('#dBright').oninput=e=>{$('#dBrightV').textContent=e.target.value;clearTimeout(deb.db);deb.db=setTimeout(()=>save({brightness:+e.target.value,auto_bright:false},true),150)};
   renderPageButtons();
+  $('#oRegionSel').onchange=e=>{
+    const inp=$('[data-k="outages_url"]');
+    const reg=e.target.value;
+    const r=OUT_REGIONS.find(x=>x.id===reg)||{};
+    const groups=r.groups||[];
+    const cur=outUrlParts(inp.value);
+    const g=groups.includes(cur.group)?cur.group:(groups.includes('GPV1.1')?'GPV1.1':(groups[0]||''));
+    const next=outUrlSet(inp.value,reg,g);
+    inp.value=next;
+    renderOutSelectors();
+    save({outages_url:next});
+  };
+  $('#oGroupSel').onchange=e=>{
+    const inp=$('[data-k="outages_url"]');
+    const next=outUrlSet(inp.value,$('#oRegionSel').value,e.target.value);
+    inp.value=next;
+    save({outages_url:next});
+  };
+}
+
+function outUrlParts(url){
+  try{const u=new URL(url,location.origin);return {region:u.searchParams.get('region')||'',group:u.searchParams.get('group')||''}}
+  catch(e){return {region:'',group:''}}
+}
+function outUrlSet(url,region,group){
+  try{const u=new URL(url,location.origin);
+    if(region)u.searchParams.set('region',region);
+    if(group)u.searchParams.set('group',group);
+    return u.toString();
+  }catch(e){return url}
+}
+function renderOutSelectors(){
+  const inp=$('[data-k="outages_url"]'),rs=$('#oRegionSel'),gs=$('#oGroupSel');
+  if(!inp||!rs||!gs)return;
+  const cur=outUrlParts(inp.value);
+  let regions=OUT_REGIONS.slice();
+  if(cur.region&&!regions.some(r=>r.id===cur.region))
+    regions.unshift({id:cur.region,name:cur.region,groups:[]});
+  rs.innerHTML=regions.map(r=>`<option value="${esc(r.id)}">${esc(r.name||r.id)}</option>`).join('');
+  if(!regions.length)rs.innerHTML='<option value="">—</option>';
+  rs.value=cur.region||(regions[0]&&regions[0].id)||'';
+  const r=regions.find(x=>x.id===rs.value)||{};
+  let groups=(r.groups||[]).slice();
+  if(cur.group&&!groups.includes(cur.group))groups=[cur.group,...groups];
+  gs.innerHTML=groups.map(g=>`<option value="${esc(g)}">${esc(g)}</option>`).join('');
+  if(!groups.length)gs.innerHTML='<option value="">—</option>';
+  gs.value=cur.group||(groups.includes('GPV1.1')?'GPV1.1':(groups[0]||''));
+}
+async function loadOutageRegions(force){
+  if(OUT_LOADING)return;
+  if(OUT_REGIONS.length&&!force)return;
+  OUT_LOADING=true;
+  try{const d=await getJ('/api/outages/regions');OUT_REGIONS=d.regions||[]}
+  catch(e){OUT_REGIONS=[];if(view==='outages')toast('Списки airmon: '+e.message,true)}
+  OUT_LOADING=false;
+  renderOutSelectors();
 }
 
 function renderPageButtons(){
@@ -761,11 +821,11 @@ function route(){const v=(location.hash.match(/^#\/(\w+)/)||[])[1]||'dashboard';
   if(view==='display')tzLoad();
   $$('section.view').forEach(s=>s.classList.toggle('on',s.id==='v-'+view));
   $$('#nav a').forEach(a=>a.classList.toggle('on',a.getAttribute('href')==='#/'+view));
-  if(view==='dashboard')shot();if(view==='alerts')loadAlerts();if(view==='outages')loadOutages();if(view==='log')pollLog()}
+  if(view==='dashboard')shot();if(view==='alerts')loadAlerts();if(view==='outages'){loadOutages();loadOutageRegions()}if(view==='log')pollLog()}
 window.onhashchange=route;
 (async()=>{bind();bindMap();bindScreen();tzBind();
   try{S=await getJ('/api/settings');fillSettings()}catch(e){toast('Немає зв\'язку з пристроєм',true)}
-  loadWxPoints();
+  loadWxPoints();loadOutageRegions();
   await refresh();route();
   setInterval(refresh,2500);setInterval(shot,1200);setInterval(pollLog,1000);
   setInterval(()=>{if(view==='alerts')loadAlerts();if(view==='outages')loadOutages()},15000);

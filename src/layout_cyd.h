@@ -4,15 +4,23 @@
 #pragma once
 #include "layout_cyd_portrait.h"
 
+static uint32_t gHeaderKey = 0;
+void resetCydHeaderCache() { gHeaderKey = 0; }
+
 void drawHeader(const char* title) {
     int w = canvas->width();
-    text(title, w - 16, 26, roboto_bold_20, C_BLUE, RIGHT);
-
     // status dots, top left: Wi-Fi, alerts feed, outages feed
     uint16_t dots[] = {
         (uint16_t)(WiFi.status() == WL_CONNECTED ? C_GREEN : C_RED),
         (uint16_t)(alerts.valid && millis() - alerts.updatedAt < 3000UL * cfg.alertsInterval ? C_GREEN : C_RED),
         (uint16_t)(outages.valid && millis() - outages.updatedAt < 3000UL * cfg.outagesInterval ? C_GREEN : C_RED)};
+    uint32_t key = 2166136261u;
+    for (const char* p = title; p && *p; p++) key = hashMix(key, (uint8_t)*p);
+    key = hashMix(key, (uint32_t)w);
+    for (uint16_t d : dots) key = hashMix(key, d);
+    if (key == gHeaderKey) return;
+    gHeaderKey = key;
+    text(title, w - 16, 26, roboto_bold_20, C_BLUE, RIGHT);
     // kept clear of the panel's rounded corners (~20 px radius)
     for (int i = 0; i < 3; i++) canvas->fillCircle(28 + i * 10, 16, 3, dots[i]);
 }
@@ -25,18 +33,24 @@ void drawClockPage() {
 
 void drawInfoPage() {
     if (canvas->height() > canvas->width()) return drawInfoPortrait();
-    const int left = 16, step = 36;
+    const int left = 16, step = 36, w = canvas->width();
+    clearLineCyd(left, 46, w - left - 16, roboto_bold_20);
     text(timeString("%H:%M:%S"), left, 46, roboto_bold_20, C_BLUE);
     int y = 84;
+    clearLineCyd(left, y, w - left - 16, roboto_25);
     text("Світло: " + (isnan(ambientLight) ? String("--") : String((int)ambientLight)), left, y, roboto_25, C_WHITE);
     y += step;
-    text("Близькість: " + (isnan(proximity) ? String("--") : String((int)proximity)), left, y, roboto_25, C_WHITE);
+    clearLineCyd(left, y, w - left - 16, roboto_25);
+    text("LDR: " + (ldrRaw >= 0 ? String(ldrRaw) : String("--")), left, y, roboto_25, C_WHITE);
     y += step;
+    clearLineCyd(left, y, w - left - 16, roboto_25);
     text("Wi-Fi: " + String(WiFi.RSSI()) + " dBm", left, y, roboto_25, C_WHITE);
     y += step;
+    clearLineCyd(left, y, w - left - 16, roboto_25);
     String ip = apMode ? "AP " + WiFi.softAPIP().toString() : WiFi.localIP().toString();
     text("IP: " + ip, left, y, roboto_25, C_WHITE);
     y += step;
+    clearLineCyd(left, y, w - left - 16, roboto_14);
     String age = alerts.valid ? String((millis() - alerts.updatedAt) / 1000) + " с тому" : String("ще немає");
     text("Тривоги оновлено: " + age, left, y, roboto_14, C_GRAY);
 }
@@ -52,6 +66,7 @@ void drawAlertsPage() {
         return;
     }
     bool blink = (millis() / 1000) & 1;
+    if (mapSel < 0) canvas->fillRect(22, 170, w - 44, 62, gClearColor);
     if (mapZoomed) alerts.drawZoom(*canvas, mapSel, cfg.homeColor565(), blink);
     else alerts.drawMap(*canvas, MAP_X0, MAP_Y0, mapSel, cfg.homeColor565(), blink);
     if (mapSel < 0) {
@@ -94,6 +109,7 @@ void drawAlertsPage() {
 void drawOutagesPage() {
     if (canvas->height() > canvas->width()) return drawOutagesPortrait();
     int w = canvas->width();
+    if (!outagesNeedsDraw()) return;
     if (!outages.valid) {
         text("Завантаження...", w / 2, 120, roboto_25, C_GRAY, CENTER);
         if (outages.lastHttpCode != 0)
@@ -102,7 +118,9 @@ void drawOutagesPage() {
     }
     String title = outages.group;
     if (outages.region.length()) title += " · " + outages.region;
+    clearLineCyd(14, 44, w - 28, roboto_14);
     text(title, 14, 44, roboto_14, C_GRAY);
+    clearLineCyd(14, 62, w - 28, roboto_14);
     text("Без світла: " + String(outages.outageHours, 1) + " год", 14, 62, roboto_14, C_WHITE);
     if (timeValid())
         text(timeString("%H:%M"), w - 14, 62, roboto_14, C_YELLOW, RIGHT);
@@ -119,6 +137,7 @@ void drawOutagesPage() {
     }
 
     // Tomorrow as a thin strip under today's bar; drawn only when the source has published it.
+    canvas->fillRect(left, top + height + 4, width, 4, gClearColor);
     if (outages.tomorrowCount > 0) {
         const int stripTop = top + height + 4, stripH = 4;
         int m = outages.tomorrowCount;
@@ -159,6 +178,7 @@ void drawOutagesPage() {
         next = (outages.nextActive ? "Зараз " : "Наступне ") + outages.nextStart;
         if (outages.nextEnd.length()) next += "–" + outages.nextEnd;
     }
+    clearLineCyd(14, 198, w - 28, roboto_14);
     text(next, 14, 198, roboto_14, outages.nextActive ? C_RED : C_WHITE);
 
     String upd;
@@ -182,6 +202,7 @@ void drawOutagesPage() {
         upd = age <= 0 ? "Оновлено щойно" : "Оновлено " + String(age) + " хв тому";
         if (age > stale) updColor = C_YELLOW;
     }
+    clearLineCyd(14, 220, w - 28, roboto_14);
     text(upd, 14, 220, roboto_14, updColor);
 }
 
@@ -211,7 +232,7 @@ void drawWeatherPage() {
     if (!weatherNeedsDraw()) return;
     int w = canvas->width();
     canvas->fillRect(0, WX_TOP, w, canvas->height() - WX_TOP, gClearColor);   // icons do not erase: clear first
-    uint16_t bg = C_BLACK;                    // the panel cannot be read back
+    uint16_t bg = gClearColor;                // panel cannot be read back; use the frame background
     if (!weather.valid) {
         text("Завантаження...", w / 2, 120, roboto_25, C_GRAY, CENTER);
         if (weather.lastHttpCode != 0)

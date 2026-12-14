@@ -5,7 +5,8 @@
 #include <Adafruit_GFX.h>
 
 #ifdef BOARD_CYD
-using Canvas = Adafruit_GFX;
+#include <Adafruit_SPITFT.h>
+using Canvas = Adafruit_SPITFT;   // keeps the fast drawRGBBitmap row/pixel transfer
 #else
 using Canvas = GFXcanvas16;
 #endif

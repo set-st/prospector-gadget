@@ -4,6 +4,8 @@
 #include <Arduino.h>
 #include <WiFi.h>
 #include <WebServer.h>
+#include <HTTPClient.h>
+#include <WiFiClient.h>
 #include <ArduinoJson.h>
 #include <Update.h>
 #include <esp_ota_ops.h>
@@ -110,6 +112,7 @@ public:
 #endif
         s.on("/api/alerts", HTTP_GET, handleAlerts);
         s.on("/api/outages", HTTP_GET, handleOutages);
+        s.on("/api/outages/regions", HTTP_GET, handleOutageRegions);
         s.on("/api/weather/points", HTTP_GET, handleWeatherPoints);
         s.on("/api/feed", HTTP_GET, handleFeed);
         s.on("/api/hromadas", HTTP_GET, handleHromadas);
@@ -308,6 +311,65 @@ private:
         if (!guard()) return;
         JsonDocument d;
         outages.toJson(d.to<JsonObject>());
+        sendJson(d);
+    }
+
+    static String outagesBaseUrl() {
+        String u = cfg.outagesUrl;
+        int p = u.indexOf("://");
+        if (p < 0) return "";
+        int slash = u.indexOf('/', p + 3);
+        String base = slash < 0 ? u : u.substring(0, slash);
+        while (base.endsWith("/")) base.remove(base.length() - 1);
+        return base;
+    }
+
+    // Proxy for airmon's region/group lists: the browser stays same-origin on the device.
+    static void handleOutageRegions() {
+        if (!guard()) return;
+        String base = outagesBaseUrl();
+        if (base.isEmpty()) {
+            base = cfg.weatherUrl;
+            while (base.endsWith("/")) base.remove(base.length() - 1);
+        }
+        JsonDocument d;
+        if (base.isEmpty()) {
+            d["error"] = "не задана адреса airmon";
+            sendJson(d, 502);
+            return;
+        }
+        WiFiClient client;
+        HTTPClient http;
+        http.useHTTP10(true);
+        http.setTimeout(10000);
+        if (!http.begin(client, base + "/api/v1/regions")) {
+            d["error"] = "airmon недоступний";
+            sendJson(d, 502);
+            return;
+        }
+        if (cfg.outagesKey.length()) http.addHeader("X-Api-Key", cfg.outagesKey.c_str());
+        int code = http.GET();
+        if (code != HTTP_CODE_OK) {
+            http.end();
+            d.clear();
+            d["error"] = "airmon недоступний";
+            d["http"] = code;
+            sendJson(d, 502);
+            return;
+        }
+        JsonDocument filter;
+        filter["regions"][0]["id"] = true;
+        filter["regions"][0]["name"] = true;
+        filter["regions"][0]["groups"] = true;
+        DeserializationError err = deserializeJson(
+            d, http.getStream(), DeserializationOption::Filter(filter));
+        http.end();
+        if (err) {
+            d.clear();
+            d["error"] = "airmon: некоректна відповідь";
+            sendJson(d, 502);
+            return;
+        }
         sendJson(d);
     }
 
