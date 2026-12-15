@@ -339,6 +339,27 @@ public:
 };
 #endif
 
+// Boot splash icon: Prospector's own mark (dark panel #171717, amber stroke #f5a568, red dot #e80000).
+void drawBootSplash() {
+    const int w = canvas->width();
+    const int h = canvas->height();
+    const int iconW = 72, iconH = 56, radius = 16, gap = 14, titleAscent = 19, subGap = 30;
+    const int blockH = iconH + gap + titleAscent + subGap + 4;
+    const int top = max(6, (h - blockH) / 2);
+    const int x = (w - iconW) / 2;
+    const uint16_t fill = 0x10A2;    // #171717
+    const uint16_t stroke = 0xF52D;  // #f5a568
+    canvas->fillRoundRect(x, top, iconW, iconH, radius, fill);
+    for (int i = 0; i < 3; i++)
+        canvas->drawRoundRect(x + i, top + i, iconW - 2 * i, iconH - 2 * i, max(2, radius - i), stroke);
+    int dotX = x + (int)lround((12.5f - 1.0f) / 18.0f * iconW);
+    int dotY = top + (int)lround((9.0f - 3.0f) / 14.0f * iconH);
+    canvas->fillCircle(dotX, dotY, 10, C_RED);
+    int titleY = top + iconH + gap + titleAscent;
+    text("PROSPECTOR", w / 2, titleY, roboto_bold_20, C_WHITE, CENTER);
+    text("Підключення до Wi-Fi...", w / 2, titleY + subGap, roboto_14, C_GRAY, CENTER);
+}
+
 void setupDisplay() {
 #ifdef BOARD_CUSTOM
     if (cfg.tftSck >= 0 && cfg.tftMosi >= 0 && cfg.tftCs >= 0)
@@ -378,8 +399,7 @@ void setupDisplay() {
          cfg.displayType, tft.width(), tft.height(), customBuffered ? "psram" : "direct",
          ESP.getFreePsram(), ESP.getFreeHeap());
     canvas->fillScreen(C_BLACK);
-    text("PROSPECTOR", tft.width() / 2, 110, roboto_bold_20, C_WHITE, CENTER);
-    text("Підключення до Wi-Fi...", tft.width() / 2, 140, roboto_14, C_GRAY, CENTER);
+    drawBootSplash();
     flushFrame();
     return;
 #else
@@ -430,8 +450,7 @@ void setupDisplay() {
                   ESP.getFreeHeap(), ESP.getFreePsram());
 
     canvas->fillScreen(C_BLACK);
-    text("PROSPECTOR", tft.width() / 2, 110, roboto_bold_20, C_WHITE, CENTER);
-    text("Підключення до Wi-Fi...", tft.width() / 2, 140, roboto_14, C_GRAY, CENTER);
+    drawBootSplash();
     flushFrame();
 #endif
 }
