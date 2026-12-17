@@ -96,7 +96,9 @@
 #define LDR_PIN 34
 #define HAS_APDS 0
 #else
-// ---------- Display: ST7789V 240x280 (real wiring, from the working ESPHome config) ----------
+// ---------- Display: Waveshare 1.69inch Touch LCD Module (ST7789V2, 240x280 IPS, 4-wire SPI) ----------
+// Product: https://www.waveshare.com/1.69inch-touch-lcd-module.htm
+// Wiring below matches the working S2 Mini build (ESPHome config).
 #define SCREEN_W 280
 #define SCREEN_H 240
 #define TFT_SCK   36
@@ -113,12 +115,12 @@
 #define STATUS_LED_PIN 15
 #define BUZZER_PIN_DEFAULT -1
 
-// ---------- I2C: CST816 touch + APDS9960 ----------
+// ---------- I2C: CST816S/D touch (Waveshare module, addr 0x15) + APDS9960 ----------
 #define I2C_SDA 8
 #define I2C_SCL 9
 #define TOUCH_INT_PIN 10
 #define TOUCH_ADDR 0x15
-// raw CST816 point -> screen (280x240) point; check with the [Touch] log lines
+// raw CST816S/D point -> screen (280x240) point; check with the [Touch] log lines
 #define TOUCH_SWAP_XY 1          // calibrated: raw y = left->right, raw x = bottom->top
 #define TOUCH_INVERT_X 0
 #define TOUCH_INVERT_Y 1
