@@ -33,7 +33,7 @@ extern bool apMode, apdsOk;
 extern bool forceAlerts;
 extern bool timeValid();
 extern bool webhookRegistered;
-extern unsigned long webhookLastOk, webhookEvents;
+extern unsigned long webhookLastOk, webhookEvents, webhookFlashUntil;
 extern int webhookLastHttp;
 extern String webhookLastError;
 extern bool ddnsOk, ddnsTried;
@@ -393,6 +393,7 @@ private:
             return;
         }
         webhookLastOk = millis();
+        webhookFlashUntil = millis() + 2000UL;
         webhookEvents++;
         forceAlerts = true;                  // loop refreshes /api/alerts immediately
         unsigned regionCount = doc["regions"].is<JsonArray>() ? (unsigned)doc["regions"].as<JsonArray>().size() : 0;

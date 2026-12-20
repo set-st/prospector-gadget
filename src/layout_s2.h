@@ -7,15 +7,17 @@ void drawHeader(const char* title) {
     uint16_t fg = onYellowBg() ? C_ON_YELLOW : C_BLUE;
     text(title, w - 24, 26, roboto_bold_20, fg, RIGHT);
 
-    // status dots, top left: Wi-Fi, alerts feed, outages feed
+    // status dots, top left: Wi-Fi, alerts feed, outages feed, webhook flash
     uint16_t green = onYellowBg() ? 0x0320 : C_GREEN;
     uint16_t red = onYellowBg() ? 0x8000 : C_RED;
+    uint16_t off = onYellowBg() ? C_ON_YELLOW_DIM : C_DGRAY;
     uint16_t dots[] = {
         (uint16_t)(WiFi.status() == WL_CONNECTED ? green : red),
         (uint16_t)(alerts.valid && millis() - alerts.updatedAt < 3000UL * cfg.alertsInterval ? green : red),
-        (uint16_t)(outages.valid && millis() - outages.updatedAt < 3000UL * cfg.outagesInterval ? green : red)};
+        (uint16_t)(outages.valid && millis() - outages.updatedAt < 3000UL * cfg.outagesInterval ? green : red),
+        (uint16_t)(webhookFlashOn() ? green : off)};
     // kept clear of the panel's rounded corners (~20 px radius)
-    for (int i = 0; i < 3; i++) canvas->fillCircle(28 + i * 10, 16, 3, dots[i]);
+    for (int i = 0; i < 4; i++) canvas->fillCircle(28 + i * 10, 16, 3, dots[i]);
 }
 
 void drawClockPage() {

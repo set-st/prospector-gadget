@@ -90,6 +90,8 @@ unsigned long webhookLastOk = 0;
 int webhookLastHttp = 0;
 unsigned long webhookEvents = 0;
 String webhookLastError = "";
+unsigned long webhookFlashUntil = 0;   // 4th status dot glows green briefly on webhook receipt
+bool webhookFlashOn() { return webhookFlashUntil && (long)(millis() - webhookFlashUntil) < 0; }
 bool forceDdns = false;
 bool ddnsOk = false;
 bool ddnsTried = false;
