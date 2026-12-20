@@ -82,6 +82,23 @@ unsigned long pageStarted = 0;
 bool redrawNow = true;
 bool frameClear = true;                 // this frame was asked for by redrawNow: clear the whole screen first
 bool forceAlerts = false;
+bool forceWebhook = false;
+bool webhookRegistered = false;
+bool webhookUnsubscribed = false;
+unsigned long webhookLastAttempt = 0;
+unsigned long webhookLastOk = 0;
+int webhookLastHttp = 0;
+unsigned long webhookEvents = 0;
+String webhookLastError = "";
+bool forceDdns = false;
+bool ddnsOk = false;
+bool ddnsTried = false;
+int ddnsLastHttp = 0;
+unsigned long ddnsLastAttempt = 0;
+unsigned long ddnsLastOk = 0;
+unsigned long ddnsEvents = 0;
+String ddnsLastIp = "";
+String ddnsLastError = "";
 bool forceWeather = false;
 bool forceOutages = false;
 // Home alert simulation for testing the clock/info colour and sound from the web admin.
@@ -1196,6 +1213,179 @@ bool updateWeather() {
     return ok;
 }
 
+// ==================== AIRMON WEBHOOKS ====================
+// The device subscribes itself with its LAN callback URL; airmon sends a small
+// HMAC-signed trigger when alert levels change in the subscribed regions.
+String webhookBaseUrl() {
+    String u = cfg.alertsUrl;
+    int p = u.indexOf("/api/");
+    if (p > 0) return u.substring(0, p);
+    u = cfg.weatherUrl;
+    while (u.endsWith("/")) u.remove(u.length() - 1);
+    return u;
+}
+
+String webhookCallbackUrl() {
+    if (cfg.webhookUrl.length()) return cfg.webhookUrl;
+    if (WiFi.status() != WL_CONNECTED) return "";
+    IPAddress ip = WiFi.localIP();
+    if (ip[0] == 0) return "";
+    return String("http://") + ip.toString() + "/api/airmon/webhook";
+}
+
+bool webhookHttpPost(const String& url, const String& payload, String& response, int& code) {
+    WiFiClient plain;
+    WiFiClientSecure tls;
+    tls.setInsecure();
+    tls.setTimeout(8);
+    bool https = url.startsWith("https:");
+    HTTPClient http;
+    http.useHTTP10(true);
+    http.setTimeout(8000);
+    if (!(https ? http.begin(tls, url) : http.begin(plain, url))) {
+        code = -1;
+        return false;
+    }
+    http.addHeader("Content-Type", "application/json");
+    if (cfg.alertsKey.length()) http.addHeader("X-API-Key", cfg.alertsKey);
+    code = http.POST((uint8_t*)payload.c_str(), payload.length());
+    if (code > 0) response = http.getString();
+    http.end();
+    return code >= 200 && code < 300;
+}
+
+void registerWebhook() {
+    if (!cfg.webhookEnabled) {
+        webhookRegistered = false;
+        return;
+    }
+    webhookLastAttempt = millis();
+    String base = webhookBaseUrl();
+    String callback = webhookCallbackUrl();
+    if (!base.length() || !callback.length()) {
+        webhookRegistered = false;
+        webhookLastError = "немає адреси airmon або мережі";
+        return;
+    }
+    JsonDocument req;
+    req["url"] = callback;
+    req["name"] = cfg.hostname;
+    req["firmware"] = FW_VERSION;
+    req["regions"].to<JsonArray>();       // empty = all regions; airmon admin can narrow it
+    String body;
+    serializeJson(req, body);
+    String response;
+    int code = 0;
+    if (webhookHttpPost(base + "/api/v1/prospector/webhook/subscribe", body, response, code)) {
+        JsonDocument doc;
+        DeserializationError err = deserializeJson(doc, response);
+        String secret = err ? String() : String(doc["secret"] | "");
+        if (!err && doc["ok"] | false) {
+            bool changed = cfg.webhookSecret != secret;
+            cfg.webhookSecret = secret;
+            if (changed) cfg.save();
+            webhookRegistered = true;
+            webhookLastHttp = code;
+            webhookLastOk = millis();
+            webhookLastError = "";
+            webhookUnsubscribed = false;
+            logf("[Webhook] subscribed %s (HTTP %d), id %d\n", callback.c_str(), code,
+                 doc["id"] | 0);
+            return;
+        }
+        webhookLastHttp = code;
+        webhookLastError = "відповідь airmon без secret";
+    } else {
+        webhookLastHttp = code;
+        webhookLastError = code > 0 ? String("HTTP ") + String(code) : "мережа";
+    }
+    webhookRegistered = false;
+    logf("[Webhook] subscribe failed: %s\n", webhookLastError.c_str());
+}
+
+void unregisterWebhook() {
+    if (!cfg.webhookSecret.length()) {
+        webhookRegistered = false;
+        webhookUnsubscribed = true;
+        return;
+    }
+    String base = webhookBaseUrl();
+    String callback = webhookCallbackUrl();
+    if (!base.length() || !callback.length()) return;
+    JsonDocument req;
+    req["url"] = callback;
+    String body;
+    serializeJson(req, body);
+    String response;
+    int code = 0;
+    if (webhookHttpPost(base + "/api/v1/prospector/webhook/unsubscribe", body, response, code)) {
+        webhookUnsubscribed = true;
+        logf("[Webhook] unsubscribed (HTTP %d)\n", code);
+    } else {
+        logf("[Webhook] unsubscribe failed: HTTP %d\n", code);
+    }
+    webhookRegistered = false;
+    webhookLastError = "вимкнено";
+}
+
+// ==================== NO-IP DDNS ====================
+// Updates cfg.ddnsHost via No-IP's standard API. The request omits myip, so
+// No-IP uses the connection's public address (no separate IP lookup needed).
+void ddnsUpdate() {
+    ddnsLastAttempt = millis();
+    ddnsTried = true;
+    if (WiFi.status() != WL_CONNECTED) {
+        ddnsOk = false;
+        ddnsLastError = "немає мережі";
+        return;
+    }
+    if (!cfg.ddnsHost.length() || !cfg.ddnsUser.length() || !cfg.ddnsPass.length()) {
+        ddnsOk = false;
+        ddnsLastError = "заповніть hostname, логін і пароль";
+        return;
+    }
+    String url = String("https://dynupdate.no-ip.com/nic/update?hostname=") + cfg.ddnsHost;
+    WiFiClientSecure tls;
+    tls.setInsecure();
+    tls.setTimeout(10);
+    HTTPClient http;
+    http.useHTTP10(true);
+    http.setTimeout(10000);
+    if (!http.begin(tls, url)) {
+        ddnsLastHttp = -1;
+        ddnsOk = false;
+        ddnsLastError = "помилка HTTP-клієнта";
+        return;
+    }
+    http.setAuthorization(cfg.ddnsUser.c_str(), cfg.ddnsPass.c_str());
+    http.addHeader("User-Agent", String("Prospector/") + FW_VERSION + " " + cfg.hostname);
+    int code = http.GET();
+    ddnsLastHttp = code;
+    String resp = code > 0 ? http.getString() : "";
+    http.end();
+    resp.trim();
+    int nl = resp.indexOf('\n');
+    String line = nl >= 0 ? resp.substring(0, nl) : resp;
+    line.trim();
+    if (code == 200 && (line.startsWith("good") || line.startsWith("nochg"))) {
+        ddnsOk = true;
+        ddnsLastOk = millis();
+        ddnsEvents++;
+        ddnsLastError = "";
+        int sp = line.indexOf(' ');
+        ddnsLastIp = sp > 0 ? line.substring(sp + 1) : "";
+        ddnsLastIp.trim();
+        logf("[DDNS] %s %s -> %s (HTTP %d)\n", cfg.ddnsHost.c_str(), line.c_str(),
+             ddnsLastIp.c_str(), code);
+    } else {
+        ddnsOk = false;
+        String reason = line.length() ? line.substring(0, 60) : "";
+        ddnsLastError = code > 0 ? String("HTTP ") + code + (reason.length() ? ": " + reason : "")
+                                 : "мережа";
+        logf("[DDNS] %s failed: %s\n", cfg.ddnsHost.c_str(), ddnsLastError.c_str());
+    }
+}
+
 // Called by the web admin after settings were saved
 void applySettings(uint32_t ch) {
 #ifdef BOARD_CUSTOM
@@ -1217,6 +1407,17 @@ void applySettings(uint32_t ch) {
         alertsBlockEpoch = 0;                // new key / source: the old quota block no longer applies
     }
     if (ch & CH_OUTAGES) forceOutages = true;
+    if (ch & (CH_ALERTS | CH_HOME | CH_NET | CH_WEBHOOK)) {
+        forceWebhook = true;
+        webhookRegistered = false;
+        webhookLastAttempt = 0;
+        if (ch & CH_WEBHOOK) webhookUnsubscribed = false;
+    }
+    if (ch & (CH_DDNS | CH_NET)) {
+        forceDdns = true;
+        ddnsLastAttempt = 0;
+        ddnsTried = false;
+    }
     redrawNow = true;
 }
 
@@ -1296,6 +1497,39 @@ void loop() {
     if (now - lastLight > LIGHT_INTERVAL_MS) {
         lastLight = now;
         STEP(14); readLight();
+    }
+    // No-IP DDNS: update on boot/changes and every ddns_interval minutes
+    if (WiFi.status() == WL_CONNECTED) {
+        if (cfg.ddnsEnabled) {
+            unsigned long every = max(5UL, (unsigned long)cfg.ddnsInterval) * 60000UL;
+            if (forceDdns || !ddnsTried || now - ddnsLastAttempt > every) {
+                forceDdns = false;
+                ddnsUpdate();
+            }
+        } else if (ddnsTried || ddnsOk) {
+            ddnsTried = false;
+            ddnsOk = false;
+            ddnsLastAttempt = 0;
+            ddnsLastError = "вимкнено";
+        }
+    }
+    // airmon webhook subscription: register on boot/changes, retry every 5 min on failure
+    if (WiFi.status() == WL_CONNECTED) {
+        if (!cfg.webhookEnabled) {
+            if (!webhookUnsubscribed && webhookLastAttempt == 0) {
+                webhookLastAttempt = millis();
+                unregisterWebhook();
+            } else if (!webhookUnsubscribed && now - webhookLastAttempt > 300000UL) {
+                webhookLastAttempt = now;
+                unregisterWebhook();
+            }
+        } else {
+            webhookUnsubscribed = false;
+            if (forceWebhook || (!webhookRegistered && (webhookLastAttempt == 0 || now - webhookLastAttempt > 300000UL))) {
+                forceWebhook = false;
+                registerWebhook();
+            }
+        }
     }
     unsigned long alertsEvery = max((unsigned long)cfg.alertsInterval, 30UL);
     if ((first || forceAlerts || now - lastAlerts > 1000UL * alertsEvery) && !alertsBlocked()) {

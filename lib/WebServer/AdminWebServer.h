@@ -9,6 +9,7 @@
 #include <ArduinoJson.h>
 #include <Update.h>
 #include <esp_ota_ops.h>
+#include <mbedtls/md.h>
 #include "esp32-hal-tinyusb.h"
 #include <Adafruit_GFX.h>
 
@@ -29,6 +30,16 @@ extern Canvas* canvas;
 extern float ambientLight, proximity;
 extern int ldrRaw;
 extern bool apMode, apdsOk;
+extern bool forceAlerts;
+extern bool timeValid();
+extern bool webhookRegistered;
+extern unsigned long webhookLastOk, webhookEvents;
+extern int webhookLastHttp;
+extern String webhookLastError;
+extern bool ddnsOk, ddnsTried;
+extern int ddnsLastHttp;
+extern unsigned long ddnsLastAttempt, ddnsLastOk, ddnsEvents;
+extern String ddnsLastIp, ddnsLastError;
 extern uint8_t backlightLevel;
 extern bool rebootPending;
 extern void showPage(int page);
@@ -139,6 +150,7 @@ public:
         });
 #endif
         s.on("/api/alerts", HTTP_GET, handleAlerts);
+        s.on("/api/airmon/webhook", HTTP_POST, handleAirmonWebhook);
         s.on("/api/outages", HTTP_GET, handleOutages);
         s.on("/api/outages/regions", HTTP_GET, handleOutageRegions);
         s.on("/api/weather/points", HTTP_GET, handleWeatherPoints);
@@ -171,8 +183,8 @@ public:
 #endif
         });
         s.onNotFound([] { gWebServer->send(404, "text/plain", "Not found"); });
-        const char* keep[] = {"Authorization"};
-        s.collectHeaders(keep, 1);
+        const char* keep[] = {"Authorization", "X-Airmon-Timestamp", "X-Airmon-Signature"};
+        s.collectHeaders(keep, 3);
     }
 
     void begin() {
@@ -232,6 +244,19 @@ private:
         d["heap_min"] = ESP.getMinFreeHeap();
         d["psram"] = ESP.getFreePsram();
         d["page"] = getCurrentPage();
+        d["webhook_enabled"] = cfg.webhookEnabled;
+        d["webhook_registered"] = webhookRegistered;
+        d["webhook_url"] = cfg.webhookUrl;
+        d["webhook_events"] = webhookEvents;
+        d["ddns_enabled"] = cfg.ddnsEnabled;
+        d["ddns_host"] = cfg.ddnsHost;
+        d["ddns_ok"] = ddnsOk;
+        d["ddns_http"] = ddnsLastHttp;
+        d["ddns_ip"] = ddnsLastIp;
+        d["ddns_age"] = ddnsLastOk ? (long)((millis() - ddnsLastOk) / 1000) : -1;
+        d["ddns_last_age"] = ddnsLastAttempt ? (long)((millis() - ddnsLastAttempt) / 1000) : -1;
+        d["ddns_events"] = ddnsEvents;
+        d["ddns_error"] = ddnsLastError;
         d["apds"] = apdsOk;
         d["board"] = BOARD_NAME;
 #ifdef BOARD_CUSTOM
@@ -302,6 +327,82 @@ private:
         for (int i = 0; i < MAP_UA_HROMADAS; i++) lv[i] = '0' + alerts.level[i];
         lv[MAP_UA_HROMADAS] = 0;
         a["levels"] = lv;
+        a["webhook_enabled"] = cfg.webhookEnabled;
+        a["webhook_registered"] = webhookRegistered;
+        a["webhook_age"] = webhookLastOk ? (long)((millis() - webhookLastOk) / 1000) : -1;
+        a["webhook_http"] = webhookLastHttp;
+        a["webhook_events"] = webhookEvents;
+        a["webhook_error"] = webhookLastError;
+    }
+
+    static bool hmacEquals(const String& hex, const uint8_t* mac) {
+        const char* p = hex.startsWith("sha256=") ? hex.c_str() + 7 : hex.c_str();
+        if (strlen(p) != 64) return false;
+        uint8_t diff = 0;
+        for (int i = 0; i < 32; i++) {
+            char hi = p[i * 2], lo = p[i * 2 + 1];
+            uint8_t h = hi >= 'a' ? hi - 'a' + 10 : (hi >= 'A' ? hi - 'A' + 10 : hi - '0');
+            uint8_t l = lo >= 'a' ? lo - 'a' + 10 : (lo >= 'A' ? lo - 'A' + 10 : lo - '0');
+            if (hi == 0 || lo == 0 || h > 15 || l > 15) return false;
+            diff |= (uint8_t)((h << 4 | l) ^ mac[i]);
+        }
+        return diff == 0;
+    }
+
+    // Called by airmon server-to-server on the LAN (no Web admin basic auth):
+    // HMAC-SHA256(secret, timestamp + "." + body), small JSON trigger only.
+    static void handleAirmonWebhook() {
+        if (!cfg.webhookEnabled || !cfg.webhookSecret.length()) {
+            sendError(403, "webhook disabled");
+            return;
+        }
+        String body = gWebServer->arg("plain");
+        if (!body.length() || body.length() > 8192) {
+            sendError(413, "payload too large");
+            return;
+        }
+        String ts = gWebServer->header("X-Airmon-Timestamp");
+        String sig = gWebServer->header("X-Airmon-Signature");
+        if (!ts.length() || !sig.length()) {
+            sendError(401, "missing signature");
+            return;
+        }
+        long now = timeValid() ? (long)time(nullptr) : 0;
+        long stamp = atol(ts.c_str());
+        if (now && (stamp < now - 300 || stamp > now + 300)) {
+            sendError(401, "stale timestamp");
+            return;
+        }
+        String signedText = ts + "." + body;
+        uint8_t mac[32];
+        mbedtls_md_hmac(mbedtls_md_info_from_type(MBEDTLS_MD_SHA256),
+                        (const unsigned char*)cfg.webhookSecret.c_str(), cfg.webhookSecret.length(),
+                        (const unsigned char*)signedText.c_str(), signedText.length(), mac);
+        if (!hmacEquals(sig, mac)) {
+            sendError(401, "invalid signature");
+            return;
+        }
+        JsonDocument doc;
+        if (deserializeJson(doc, body)) {
+            sendError(400, "bad json");
+            return;
+        }
+        String event = doc["event"] | "";
+        if (event != "alerts" && event != "test") {
+            sendError(400, "unknown event");
+            return;
+        }
+        webhookLastOk = millis();
+        webhookEvents++;
+        forceAlerts = true;                  // loop refreshes /api/alerts immediately
+        unsigned regionCount = doc["regions"].is<JsonArray>() ? (unsigned)doc["regions"].as<JsonArray>().size() : 0;
+        logf("[Webhook] %s accepted, %u region(s), refreshing alerts\n",
+             event.c_str(), regionCount);
+        JsonDocument res;
+        res["ok"] = true;
+        res["event"] = event;
+        res["accepted"] = true;
+        sendJson(res);
     }
 
     static void handleAlerts() {

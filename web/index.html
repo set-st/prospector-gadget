@@ -104,6 +104,16 @@ input[type=range]{accent-color:var(--acc);width:200px}
 .prog{height:6px;background:var(--trk);border-radius:3px;overflow:hidden;width:200px;display:none}
 .prog i{display:block;height:100%;width:0;background:var(--acc)}
 .mono{font-family:var(--mono);font-size:12px}
+details.sec>summary{cursor:pointer;padding:11px 16px;border-left:3px solid var(--acc);font-weight:600;list-style:none}
+details.sec>summary::-webkit-details-marker{display:none}
+details.sec>summary:after{content:"＋";float:right;color:var(--dim)}
+details.sec[open]>summary:after{content:"−"}
+.doc{padding:4px 16px 14px;border-top:1px solid var(--brd2);font-size:13px;line-height:1.55;color:var(--dim)}
+.doc b{color:var(--fg)}
+.doc code{font:12px var(--mono);background:#10100f;border:1px solid var(--border);border-radius:5px;padding:1px 5px;word-break:break-word}
+.doc ol,.doc ul{margin:6px 0 10px 20px;padding:0}
+.doc li{margin:3px 0}
+.doc h4{margin:12px 0 4px;color:var(--fg);font-size:13px}
 @media(max-width:700px){.split{grid-template-columns:1fr}.side{display:none}.row{flex-direction:column;align-items:stretch}.row .v{justify-content:flex-start}input[type=text],input[type=password],select{width:100%}}
 .oslotsbox{position:relative;margin:0 16px;padding-top:18px}
 .oslotsbox .oslots{padding:4px 0 0}
@@ -195,7 +205,7 @@ input[type=range]{accent-color:var(--acc);width:200px}
     <div class="pick" id="pick"><span class="lbl">Наведіть на громаду, клацніть — щоб вибрати її домашньою.</span></div>
   </div>
   <div class="split">
-    <div class="side"><a href="#/alerts" data-to="a-state">Стан</a><a href="#/alerts" data-to="a-home">Домашня громада</a><a href="#/alerts" data-to="a-src">Джерело</a></div>
+    <div class="side"><a href="#/alerts" data-to="a-state">Стан</a><a href="#/alerts" data-to="a-home">Домашня громада</a><a href="#/alerts" data-to="a-src">Джерело</a><a href="#/alerts" data-to="a-webhook-doc">Вебхуки</a></div>
     <div>
       <div class="sec" id="a-state"><div class="hd"><b>Стан</b><small>Останнє оновлення даних про тривоги.</small></div>
         <div class="row"><div class="l"><b>Оновлено</b></div><div class="v mono" id="aAge">—</div></div>
@@ -216,7 +226,36 @@ input[type=range]{accent-color:var(--acc);width:200px}
         <div class="row"><div class="l"><b>Адреса API</b></div><div class="v"><input type="text" data-k="alerts_url"></div></div>
         <div class="row"><div class="l"><b>Ключ API</b><small>Для airmon ключ не потрібен. Порожнє поле — залишити збережений.</small></div><div class="v"><input type="password" data-k="alerts_key" placeholder="не потрібен" autocomplete="off"></div></div>
         <div class="row"><div class="l"><b>Інтервал оновлення</b><small>60 с достатньо; сервер кешує дані.</small></div><div class="v"><input type="number" data-k="alerts_interval" min="30" max="3600"><span class="unit">с</span></div></div>
+        <div class="row"><div class="l"><b>Вебхуки airmon</b><small>Миттєве оновлення тривоги після зміни в airmon. У локальній мережі пристрій сам реєструється за LAN-адресою; публічний порт не потрібен.</small></div><div class="v"><label class="sw"><input type="checkbox" data-k="webhook_enabled"><span></span></label></div></div>
+        <div class="row"><div class="l"><b>Публічний callback URL</b><small>Лише для Prospector поза домашньою мережею: <code>http://&lt;No-IP&gt;:&lt;порт&gt;/api/airmon/webhook</code> або <code>https://…/api/airmon/webhook</code>. Порожньо — локальна IP пристрою. Для публічного URL спочатку створіть підписку в airmon.</small></div><div class="v"><input type="text" data-k="webhook_url" placeholder="порожньо — LAN IP" spellcheck="false"></div></div>
+        <div class="row"><div class="l"><b>Стан вебхука</b><small id="whHelp">Локальний callback: http://&lt;ip&gt;/api/airmon/webhook</small></div><div class="v mono" id="whStatus">—</div></div>
       </div>
+      <details class="sec" id="a-webhook-doc" open><summary>Документація вебхуків</summary>
+        <div class="doc">
+          <p>Вебхук — невеликий підписаний тригер від airmon: при зміні рівня тривоги в області підписки airmon одразу повідомляє Prospector, і той оновлює <code>/api/alerts</code> (карта, звук, екран) без очікування інтервалу опитування. Опитування лишається резервним.</p>
+          <h4>Локальна мережа (найпростіше)</h4>
+          <ol>
+            <li>Увімкніть <b>Вебхуки airmon</b>; поле <b>Публічний callback URL</b> лишіть порожнім.</li>
+            <li>Пристрій сам зареєструється в airmon за адресою <code>http://&lt;IP&gt;/api/airmon/webhook</code> (порт 80). У «Стан вебхука» з'явиться «підключено».</li>
+            <li>У airmon у розділі <b>Prospector</b> (/admin/prospector-webhooks) натисніть <b>Тест</b> — у журналі має бути HTTP 200. Порт у інтернеті не потрібен.</li>
+          </ol>
+          <h4>Інтернет: No-IP + проброс порту / reverse-proxy</h4>
+          <ol>
+            <li>Увімкніть <b>Система → No-IP</b>, вкажіть hostname (наприклад <code>myprospector.ddns.net</code>), логін і пароль No-IP. Пристрій періодично оновлює IP через <code>https://dynupdate.no-ip.com/nic/update</code>.</li>
+            <li>На роутері пробросіть зовнішній порт (наприклад 8080) на порт 80 Prospector. Адреса callback: <code>http://myprospector.ddns.net:8080/api/airmon/webhook</code>. Для HTTPS — reverse-proxy або тунель.</li>
+            <li>Увімкніть пароль на адмінку Prospector (Система → Вхід), якщо відкриваєте порт 80, або обмежте reverse-proxy лише шляхом <code>POST /api/airmon/webhook</code>.</li>
+            <li>У airmon у розділі <b>Prospector</b> створіть підписку вручну з тим самим публічним URL і регіонами.</li>
+            <li>Тут у полі <b>Публічний callback URL</b> вставте той самий URL і збережіть. Пристрій зареєструється в уже створеній підписці та отримає секрет (невідомий публічний URL airmon відхиляє — захист від SSRF). Якщо підписки ще немає, повтор буде через 5 хв.</li>
+          </ol>
+          <h4>Підпис і діагностика</h4>
+          <ul>
+            <li>airmon шле заголовки <code>X-Airmon-Timestamp</code> і <code>X-Airmon-Signature: sha256=HMAC-SHA256(secret, timestamp + "." + body)</code>. Невірний підпис або час ±5 хв → HTTP 401.</li>
+            <li>Тіло: <code>{"event":"alerts","regions":["UA-32"],"levels":{"UA-32":"red"}}</code> або <code>{"event":"test"}</code>; відповідь <code>{"ok":true,"accepted":true}</code>.</li>
+            <li>«очікує» / «реєстрація…» — перевірте адресу API airmon, доступність мережі, для публічного URL — чи створена підписка і чи точний URL. «HTTP 404» у журналі airmon — неправильний шлях; timeout — пристрій недоступний.</li>
+            <li>Секрет генерує airmon і зберігає пристрій у NVS; в адмінці він не показується. Видалення підписки в airmon → пристрій перереєструється протягом 5 хв.</li>
+          </ul>
+        </div>
+      </details>
     </div>
   </div>
 </section>
@@ -316,7 +355,7 @@ input[type=range]{accent-color:var(--acc);width:200px}
 <!-- ============ SYSTEM ============ -->
 <section class="view" id="v-system">
   <div class="split">
-    <div class="side"><a href="#/system" data-to="s-wifi">Wi-Fi</a><a href="#/system" data-to="s-web">Вхід</a><a href="#/system" data-to="s-time">Час</a><a href="#/system" data-to="s-fw">Прошивка</a><a href="#/system" data-to="s-backup">Резервна копія</a></div>
+    <div class="side"><a href="#/system" data-to="s-wifi">Wi-Fi</a><a href="#/system" data-to="s-ddns">No-IP</a><a href="#/system" data-to="s-web">Вхід</a><a href="#/system" data-to="s-time">Час</a><a href="#/system" data-to="s-fw">Прошивка</a><a href="#/system" data-to="s-backup">Резервна копія</a></div>
     <div>
       <div class="sec" id="s-wifi"><div class="hd"><b>Wi-Fi</b><small>Зміни застосовуються після перезавантаження.</small></div>
         <div class="row"><div class="l"><b>Мережа</b></div><div class="v"><input type="text" data-k="wifi_ssid" list="ssids"><datalist id="ssids"></datalist><button class="btn ib" title="Пошук мереж" onclick="scan(this)"><svg><use href="#i-scan"/></svg></button></div></div>
@@ -329,6 +368,14 @@ input[type=range]{accent-color:var(--acc);width:200px}
         <div class="row ipr"><div class="l"><b>Шлюз</b></div><div class="v"><input type="text" data-k="gateway"></div></div>
         <div class="row ipr"><div class="l"><b>Маска</b></div><div class="v"><input type="text" data-k="subnet"></div></div>
         <div class="row ipr"><div class="l"><b>DNS</b></div><div class="v"><input type="text" data-k="dns"></div></div>
+      </div>
+      <div class="sec" id="s-ddns"><div class="hd"><b>No-IP (динамічна DNS)</b><small>Оновлює hostname на No-IP, щоб Prospector був доступний з інтернету без статичної IP (для вебхуків і адмінки).</small></div>
+        <div class="row"><div class="l"><b>Увімкнути No-IP</b><small>Пристрій сам надсилає оновлення IP на dynupdate.no-ip.com.</small></div><div class="v"><label class="sw"><input type="checkbox" data-k="ddns_enabled"><span></span></label></div></div>
+        <div class="row"><div class="l"><b>Hostname</b><small>Наприклад <span class="mono">myprospector.ddns.net</span> (сам hostname створюється в кабінеті No-IP).</small></div><div class="v"><input type="text" data-k="ddns_host" placeholder="myprospector.ddns.net" spellcheck="false"></div></div>
+        <div class="row"><div class="l"><b>Логін No-IP</b><small>Email/логін або DDNS-ключ з кабінету No-IP.</small></div><div class="v"><input type="text" data-k="ddns_user" autocomplete="off" spellcheck="false"></div></div>
+        <div class="row"><div class="l"><b>Пароль No-IP</b><small>Порожнє поле — залишити збережений. У резервну копію не потрапляє.</small></div><div class="v"><input type="password" data-k="ddns_pass" placeholder="••••••••" autocomplete="new-password"></div></div>
+        <div class="row"><div class="l"><b>Інтервал оновлення</b><small>Мінімум 5 хв; після помилки повтор через 5 хв.</small></div><div class="v"><input type="number" data-k="ddns_interval" min="5" max="1440"><span class="unit">хв</span></div></div>
+        <div class="row"><div class="l"><b>Стан DDNS</b><small>Оновлення адреси та останній IP, який повернув No-IP. Порт на роутері треба пробросити окремо.</small></div><div class="v mono" id="ddnsStatus">—</div></div>
       </div>
       <div class="sec" id="s-web"><div class="hd"><b>Вхід в адмінку</b><small>Логін і пароль для цієї сторінки та API.</small></div>
         <div class="row"><div class="l"><b>Вимагати вхід</b></div><div class="v"><label class="sw"><input type="checkbox" data-k="login"><span></span></label></div></div>
@@ -635,6 +682,12 @@ async function refresh(){
   $('#wxNow').textContent=w.valid?`${deg(w.temp)} · ${w.text} · ${w.humidity}% · ${w.wind.toFixed(1)} м/с · ${w.name||(w.point?'точка '+w.point:'домашня громада')} · ${Math.round(w.age/60)} хв тому`:'немає даних'+(w.http?` (HTTP ${w.http})`:'');
   $('#infoBar').innerHTML=[['Версія',ST.version],['Хост',ST.hostname],['IP',ST.ip],['MAC',ST.mac],['Мережа',ST.ssid||'—'],['Працює',fmtUp(ST.uptime)],['Сторінка',PAGES[ST.page]]].map(([k,v])=>`<span>${k}<b>${esc(v)}</b></span>`).join('');
   $('#fwVer').textContent=`${ST.version} · ${ST.build}`;
+  const dd=$('#ddnsStatus');if(dd){
+    if(!ST.ddns_enabled)dd.textContent='вимкнено';
+    else if(ST.ddns_ok)dd.textContent=`підключено${ST.ddns_ip?' · '+ST.ddns_ip:''}${ST.ddns_age>=0?' · '+ST.ddns_age+' с тому':''}${ST.ddns_events?' · оновлень '+ST.ddns_events:''}`;
+    else dd.textContent=(ST.ddns_error?('очікує: '+ST.ddns_error):'оновлення…')+(ST.ddns_http?` (HTTP ${ST.ddns_http})`:'');
+  }
+  const whh=$('#whHelp');if(whh&&S&&S.webhook_url)whh.textContent='Публічний callback: '+S.webhook_url;
   if(ST.slot_size)$('#fwSlot').textContent=`${(ST.sketch_size/1048576).toFixed(2)} з ${(ST.slot_size/1048576).toFixed(2)} МБ (${Math.round(ST.sketch_size/ST.slot_size*100)}%) · ${ST.partition}`;
   $('#devTime').textContent=ST.time>1.7e9?new Date(ST.time*1000).toLocaleString('uk-UA'):'не синхронізовано';
 }
@@ -769,6 +822,11 @@ async function loadAlerts(){
     $('#aAge').textContent=a.valid?`${a.age} с тому · HTTP ${a.http}`:`немає даних (HTTP ${a.http})`;
     $('#aCounts').innerHTML=`<span class="tag r">${a.red}</span><span class="tag y">${a.yellow}</span>`;
     $('#aUnm').textContent=a.unmatched;$('#aUnmList').innerHTML=(a.unmatched_names||[]).map(n=>`<div>${esc(n)}</div>`).join('');
+    const whs=$('#whStatus');if(whs){
+      if(!a.webhook_enabled)whs.textContent='вимкнено';
+      else if(a.webhook_registered)whs.textContent='підключено'+(a.webhook_age>=0?` · ${a.webhook_age} с тому`:'')+(a.webhook_events?` · подій ${a.webhook_events}`:'');
+      else whs.textContent=(a.webhook_error?('очікує: '+a.webhook_error):'реєстрація…')+(a.webhook_http?` (HTTP ${a.webhook_http})`:'');
+    }
     const by={};for(let k=0;k<LVL.length;k++){const lv=+LVL[k];if(!lv)continue;const o=M.ob[M.list[k][0]];by[o]=by[o]||[0,0,0];by[o][lv]++}
     const rows=Object.entries(by).sort((a,b)=>b[1][2]-a[1][2]||b[1][1]-a[1][1]);
     $('#aOblasts').innerHTML=rows.length?rows.map(([o,c])=>`<div><span>${esc(OBL[o]||o)}</span><span>${c[2]?`<span class="tag r">${c[2]}</span> `:''}${c[1]?`<span class="tag y">${c[1]}</span>`:''}</span></div>`).join(''):'<div><span class="lbl">Тривог немає</span></div>';

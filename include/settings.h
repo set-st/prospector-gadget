@@ -23,6 +23,8 @@ enum : uint32_t {
     CH_ANY = 256,
     CH_OUTAGES = 512, // outages source / interval
     CH_HW = 1024,     // custom board: display/touch/sensor pins (reboot)
+    CH_WEBHOOK = 2048, // airmon webhook subscription settings
+    CH_DDNS = 4096,    // No-IP dynamic DNS client settings
 };
 
 // The S2 frame buffer is fixed at 280x240, so only half turns keep its layout
@@ -72,6 +74,16 @@ struct Settings {
     bool mapZoom = false;            // alerts page opens zoomed to the home area
     bool showHromadas = false;       // false: oblast-level map + home hromada; true: all hromadas
     String homeColor = "#2f8cff";    // home hromada on the map (blinks with the alert colour)
+    // airmon outbound webhooks: receive instant alert-change triggers on /api/airmon/webhook
+    bool webhookEnabled = true;
+    String webhookUrl = "";          // public callback override (No-IP/tunnel); empty = LAN IP
+    String webhookSecret = "";       // HMAC-SHA256 key returned by airmon on subscription
+    // No-IP dynamic DNS (updates the public hostname for remote webhooks/admin access)
+    bool ddnsEnabled = false;
+    String ddnsHost = "";            // e.g. myprospector.ddns.net
+    String ddnsUser = "";            // No-IP username/e-mail or DDNS key
+    String ddnsPass = "";            // No-IP password / DDNS key
+    int ddnsInterval = 5;            // minutes (min 5, No-IP friendly)
     // outages (airmon aggregator)
     String outagesUrl = OUTAGES_API_URL;
     String outagesKey = "";
@@ -135,6 +147,16 @@ struct Settings {
         o["home_color"] = homeColor;
         o["map_zoom"] = mapZoom;
         o["show_hromadas"] = showHromadas;
+        o["webhook_enabled"] = webhookEnabled;
+        o["webhook_url"] = webhookUrl;
+        o["webhook_secret_set"] = webhookSecret.length() > 0;
+        if (secrets) o["webhook_secret"] = webhookSecret;
+        o["ddns_enabled"] = ddnsEnabled;
+        o["ddns_host"] = ddnsHost;
+        o["ddns_user"] = ddnsUser;
+        o["ddns_interval"] = ddnsInterval;
+        o["ddns_pass_set"] = ddnsPass.length() > 0;
+        if (secrets) o["ddns_pass"] = ddnsPass;
         if (touchCalValid) {
             JsonArray tc = o["touch_cal"].to<JsonArray>();
             for (double v : touchCal) tc.add(v);
@@ -231,6 +253,38 @@ struct Settings {
         if (str(o, "home_hromada", homeHromada)) ch |= CH_HOME;
         if (flag(o, "map_zoom", mapZoom)) ch |= CH_ANY;
         if (flag(o, "show_hromadas", showHromadas)) ch |= CH_ANY;
+        if (flag(o, "webhook_enabled", webhookEnabled)) ch |= CH_WEBHOOK;
+        if (o["webhook_url"].is<const char*>()) {
+            String u = o["webhook_url"].as<const char*>();
+            u.trim();
+            bool validUrl = u.length() == 0 ||
+                ((u.startsWith("http://") || u.startsWith("https://")) && u.length() <= 200);
+            if (validUrl && u != webhookUrl) {
+                webhookUrl = u;
+                ch |= CH_WEBHOOK;
+            }
+        }
+        if (secret(o, "webhook_secret", webhookSecret)) ch |= CH_WEBHOOK;
+        if (flag(o, "ddns_enabled", ddnsEnabled)) ch |= CH_DDNS;
+        if (o["ddns_host"].is<const char*>()) {
+            String h = o["ddns_host"].as<const char*>();
+            h.trim();
+            bool ok = h.length() <= 120;
+            for (size_t i = 0; ok && i < h.length(); i++) {
+                char c = h[i];
+                if (!isalnum((unsigned char)c) && c != '.' && c != '-') ok = false;
+            }
+            if (ok && h != ddnsHost) {
+                ddnsHost = h;
+                ch |= CH_DDNS;
+            }
+        }
+        if (str(o, "ddns_user", ddnsUser) && ddnsUser.length() <= 120) ch |= CH_DDNS;
+        if (num(o, "ddns_interval", ddnsInterval, 5, 1440)) ch |= CH_DDNS;
+        if (secret(o, "ddns_pass", ddnsPass)) ch |= CH_DDNS;
+        if (o["ddns_pass_clear"].is<bool>() && o["ddns_pass_clear"].as<bool>()) {
+            if (ddnsPass.length()) { ddnsPass = ""; ch |= CH_DDNS; }
+        }
         if (o["touch_cal"].is<JsonArrayConst>() && o["touch_cal"].as<JsonArrayConst>().size() == 6) {
             JsonArrayConst tc = o["touch_cal"];
             for (int i = 0; i < 6; i++) touchCal[i] = tc[i] | 0.0;
