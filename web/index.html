@@ -226,33 +226,33 @@ details.sec[open]>summary:after{content:"−"}
         <div class="row"><div class="l"><b>Адреса API</b></div><div class="v"><input type="text" data-k="alerts_url"></div></div>
         <div class="row"><div class="l"><b>Ключ API</b><small>Для airmon ключ не потрібен. Порожнє поле — залишити збережений.</small></div><div class="v"><input type="password" data-k="alerts_key" placeholder="не потрібен" autocomplete="off"></div></div>
         <div class="row"><div class="l"><b>Інтервал оновлення</b><small>60 с достатньо; сервер кешує дані.</small></div><div class="v"><input type="number" data-k="alerts_interval" min="30" max="3600"><span class="unit">с</span></div></div>
-        <div class="row"><div class="l"><b>Вебхуки airmon</b><small>Миттєве оновлення тривоги після зміни в airmon. У локальній мережі пристрій сам реєструється за LAN-адресою; публічний порт не потрібен.</small></div><div class="v"><label class="sw"><input type="checkbox" data-k="webhook_enabled"><span></span></label></div></div>
-        <div class="row"><div class="l"><b>Публічний callback URL</b><small>Лише для Prospector поза домашньою мережею: <code>http://&lt;No-IP&gt;:&lt;порт&gt;/api/airmon/webhook</code> або <code>https://…/api/airmon/webhook</code>. Порожньо — локальна IP пристрою. Для публічного URL спочатку створіть підписку в airmon.</small></div><div class="v"><input type="text" data-k="webhook_url" placeholder="порожньо — LAN IP" spellcheck="false"></div></div>
-        <div class="row"><div class="l"><b>Стан вебхука</b><small id="whHelp">Локальний callback: http://&lt;ip&gt;/api/airmon/webhook</small></div><div class="v mono" id="whStatus">—</div></div>
+        <div class="row"><div class="l"><b>Вебхуки airmon</b><small>Миттєве оновлення тривоги після зміни в airmon. У локальній мережі пристрій сам реєструється за своєю LAN-адресою; публічний порт не потрібен.</small></div><div class="v"><label class="sw"><input type="checkbox" data-k="webhook_enabled"><span></span></label></div></div>
+        <div class="row"><div class="l"><b>Публічний callback URL</b><small>Лише для Prospector поза домашньою мережею: <code>http://&lt;No-IP&gt;:&lt;порт&gt;/api/airmon/webhook</code> або <code>https://…/api/airmon/webhook</code>. Порожньо — локальна IP-адреса пристрою. Для публічної адреси спочатку створіть підписку в airmon.</small></div><div class="v"><input type="text" data-k="webhook_url" placeholder="порожньо — LAN IP" spellcheck="false"></div></div>
+        <div class="row"><div class="l"><b>Стан вебхука</b><small id="whHelp">Локальна адреса зворотного виклику: http://&lt;ip&gt;/api/airmon/webhook</small></div><div class="v mono" id="whStatus">—</div></div>
       </div>
       <details class="sec" id="a-webhook-doc" open><summary>Документація вебхуків</summary>
         <div class="doc">
-          <p>Вебхук — невеликий підписаний тригер від airmon: при зміні рівня тривоги в області підписки airmon одразу повідомляє Prospector, і той оновлює <code>/api/alerts</code> (карта, звук, екран) без очікування інтервалу опитування. Опитування лишається резервним.</p>
+          <p>Вебхук — невеликий підписаний сигнал від airmon: коли змінюється рівень тривоги в області зі списку підписки, airmon одразу повідомляє Prospector, і той оновлює <code>/api/alerts</code> (карта, звук, екран), не чекаючи інтервалу опитування. Опитування лишається резервним.</p>
           <h4>Локальна мережа (найпростіше)</h4>
           <ol>
-            <li>Увімкніть <b>Вебхуки airmon</b>; поле <b>Публічний callback URL</b> лишіть порожнім.</li>
-            <li>Пристрій сам зареєструється в airmon за адресою <code>http://&lt;IP&gt;/api/airmon/webhook</code> (порт 80). У «Стан вебхука» з'явиться «підключено».</li>
-            <li>У airmon у розділі <b>Prospector</b> (/admin/prospector-webhooks) натисніть <b>Тест</b> — у журналі має бути HTTP 200. Порт у інтернеті не потрібен.</li>
+            <li>Увімкніть <b>Вебхуки airmon</b>; поле <b>Публічний callback URL</b> залиште порожнім.</li>
+            <li>Пристрій сам зареєструється в airmon за адресою <code>http://&lt;IP&gt;/api/airmon/webhook</code> (порт 80). У полі «Стан вебхука» з'явиться «підключено».</li>
+            <li>У airmon у розділі <b>Prospector</b> (/admin/prospector-webhooks) натисніть <b>Тест</b> — у журналі має з'явитися HTTP 200. Порт в інтернеті не потрібен.</li>
           </ol>
-          <h4>Інтернет: No-IP + проброс порту / reverse-proxy</h4>
+          <h4>Інтернет: No-IP і переадресація портів / зворотний проксі</h4>
           <ol>
-            <li>Увімкніть <b>Система → No-IP</b>, вкажіть hostname (наприклад <code>myprospector.ddns.net</code>), логін і пароль No-IP. Пристрій періодично оновлює IP через <code>https://dynupdate.no-ip.com/nic/update</code>.</li>
-            <li>На роутері пробросіть зовнішній порт (наприклад 8080) на порт 80 Prospector. Адреса callback: <code>http://myprospector.ddns.net:8080/api/airmon/webhook</code>. Для HTTPS — reverse-proxy або тунель.</li>
-            <li>Увімкніть пароль на адмінку Prospector (Система → Вхід), якщо відкриваєте порт 80, або обмежте reverse-proxy лише шляхом <code>POST /api/airmon/webhook</code>.</li>
-            <li>У airmon у розділі <b>Prospector</b> створіть підписку вручну з тим самим публічним URL і регіонами.</li>
-            <li>Тут у полі <b>Публічний callback URL</b> вставте той самий URL і збережіть. Пристрій зареєструється в уже створеній підписці та отримає секрет (невідомий публічний URL airmon відхиляє — захист від SSRF). Якщо підписки ще немає, повтор буде через 5 хв.</li>
+            <li>Увімкніть <b>Система → No-IP</b>, вкажіть ім'я хоста (наприклад, <code>myprospector.ddns.net</code>), логін і пароль No-IP. Пристрій періодично оновлює IP-адресу через <code>https://dynupdate.no-ip.com/nic/update</code>.</li>
+            <li>На роутері налаштуйте переадресацію портів: зовнішній порт (наприклад, 8080) → внутрішня IP-адреса Prospector, порт 80. Тоді адреса зворотного виклику: <code>http://myprospector.ddns.net:8080/api/airmon/webhook</code>. Для HTTPS налаштуйте зворотний проксі або тунель.</li>
+            <li>Увімкніть захист адмінки Prospector паролем (Система → Вхід), якщо відкриваєте порт 80, або обмежте зворотний проксі лише шляхом <code>POST /api/airmon/webhook</code>.</li>
+            <li>У airmon у розділі <b>Prospector</b> створіть підписку вручну з тією самою публічною адресою і регіонами.</li>
+            <li>Тут у полі <b>Публічний callback URL</b> вкажіть ту саму адресу і збережіть. Пристрій зареєструється в уже створеній підписці й отримає секрет (невідому публічну адресу airmon відхиляє — захист від SSRF). Якщо підписки ще немає, повторна спроба буде через 5 хв.</li>
           </ol>
           <h4>Підпис і діагностика</h4>
           <ul>
-            <li>airmon шле заголовки <code>X-Airmon-Timestamp</code> і <code>X-Airmon-Signature: sha256=HMAC-SHA256(secret, timestamp + "." + body)</code>. Невірний підпис або час ±5 хв → HTTP 401.</li>
-            <li>Тіло: <code>{"event":"alerts","regions":["UA-32"],"levels":{"UA-32":"red"}}</code> або <code>{"event":"test"}</code>; відповідь <code>{"ok":true,"accepted":true}</code>.</li>
-            <li>«очікує» / «реєстрація…» — перевірте адресу API airmon, доступність мережі, для публічного URL — чи створена підписка і чи точний URL. «HTTP 404» у журналі airmon — неправильний шлях; timeout — пристрій недоступний.</li>
-            <li>Секрет генерує airmon і зберігає пристрій у NVS; в адмінці він не показується. Видалення підписки в airmon → пристрій перереєструється протягом 5 хв.</li>
+            <li>airmon надсилає заголовки <code>X-Airmon-Timestamp</code> і <code>X-Airmon-Signature: sha256=HMAC-SHA256(secret, timestamp + "." + body)</code>. Неправильний підпис або відхилення часу понад ±5 хв → HTTP 401.</li>
+            <li>Тіло: <code>{"event":"alerts","regions":["UA-32"],"levels":{"UA-32":"red"}}</code> або <code>{"event":"test"}</code>; відповідь: <code>{"ok":true,"accepted":true}</code>.</li>
+            <li>«очікує» або «реєстрація…» — перевірте адресу API airmon, доступність мережі, а для публічної адреси — чи створена підписка й чи точно збігається адреса. «HTTP 404» у журналі airmon — неправильний шлях; timeout — пристрій недоступний.</li>
+            <li>Секрет генерує airmon, а пристрій зберігає його в NVS; в адмінці він не показується. Якщо видалити підписку в airmon, пристрій зареєструється знову після перезавантаження або зміни налаштувань.</li>
           </ul>
         </div>
       </details>
@@ -369,13 +369,13 @@ details.sec[open]>summary:after{content:"−"}
         <div class="row ipr"><div class="l"><b>Маска</b></div><div class="v"><input type="text" data-k="subnet"></div></div>
         <div class="row ipr"><div class="l"><b>DNS</b></div><div class="v"><input type="text" data-k="dns"></div></div>
       </div>
-      <div class="sec" id="s-ddns"><div class="hd"><b>No-IP (динамічна DNS)</b><small>Оновлює hostname на No-IP, щоб Prospector був доступний з інтернету без статичної IP (для вебхуків і адмінки).</small></div>
-        <div class="row"><div class="l"><b>Увімкнути No-IP</b><small>Пристрій сам надсилає оновлення IP на dynupdate.no-ip.com.</small></div><div class="v"><label class="sw"><input type="checkbox" data-k="ddns_enabled"><span></span></label></div></div>
-        <div class="row"><div class="l"><b>Hostname</b><small>Наприклад <span class="mono">myprospector.ddns.net</span> (сам hostname створюється в кабінеті No-IP).</small></div><div class="v"><input type="text" data-k="ddns_host" placeholder="myprospector.ddns.net" spellcheck="false"></div></div>
+      <div class="sec" id="s-ddns"><div class="hd"><b>No-IP (динамічний DNS)</b><small>Оновлює ім'я хоста (hostname) на No-IP, щоб Prospector був доступний з інтернету без статичної IP-адреси (для вебхуків і адмінки).</small></div>
+        <div class="row"><div class="l"><b>Увімкнути No-IP</b><small>Пристрій сам надсилає оновлення IP-адреси на dynupdate.no-ip.com.</small></div><div class="v"><label class="sw"><input type="checkbox" data-k="ddns_enabled"><span></span></label></div></div>
+        <div class="row"><div class="l"><b>Ім'я хоста (hostname)</b><small>Наприклад, <span class="mono">myprospector.ddns.net</span> (ім'я хоста створюється в кабінеті No-IP).</small></div><div class="v"><input type="text" data-k="ddns_host" placeholder="myprospector.ddns.net" spellcheck="false"></div></div>
         <div class="row"><div class="l"><b>Логін No-IP</b><small>Email/логін або DDNS-ключ з кабінету No-IP.</small></div><div class="v"><input type="text" data-k="ddns_user" autocomplete="off" spellcheck="false"></div></div>
         <div class="row"><div class="l"><b>Пароль No-IP</b><small>Порожнє поле — залишити збережений. У резервну копію не потрапляє.</small></div><div class="v"><input type="password" data-k="ddns_pass" placeholder="••••••••" autocomplete="new-password"></div></div>
         <div class="row"><div class="l"><b>Інтервал оновлення</b><small>Мінімум 5 хв; після помилки повтор через 5 хв.</small></div><div class="v"><input type="number" data-k="ddns_interval" min="5" max="1440"><span class="unit">хв</span></div></div>
-        <div class="row"><div class="l"><b>Стан DDNS</b><small>Оновлення адреси та останній IP, який повернув No-IP. Порт на роутері треба пробросити окремо.</small></div><div class="v mono" id="ddnsStatus">—</div></div>
+        <div class="row"><div class="l"><b>Стан DDNS</b><small>Оновлення адреси та останній IP, який повернув No-IP. Переадресацію порту на роутері треба налаштувати окремо.</small></div><div class="v mono" id="ddnsStatus">—</div></div>
       </div>
       <div class="sec" id="s-web"><div class="hd"><b>Вхід в адмінку</b><small>Логін і пароль для цієї сторінки та API.</small></div>
         <div class="row"><div class="l"><b>Вимагати вхід</b></div><div class="v"><label class="sw"><input type="checkbox" data-k="login"><span></span></label></div></div>
