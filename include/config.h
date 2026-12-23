@@ -2,7 +2,7 @@
 // Most behaviour can be changed at runtime in the web admin (stored in NVS, see settings.h).
 #pragma once
 
-#define FW_VERSION "2.1.0"
+#define FW_VERSION "2.1.1"
 
 // ---------- Defaults for the first boot / after "reset settings" (then: web admin) ----------
 #define AP_IP       IPAddress(192, 168, 4, 1)
