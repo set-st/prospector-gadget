@@ -72,9 +72,29 @@ void drawInfoPage() {
     text("Тривоги оновлено: " + age, left, y, roboto_14, dim);
 }
 
+// The home status block (drawHomeRegionStatus) sits over the lower left of the map. Same rectangle
+// in map pixels: x = mapX0 + 2, y = mapY0 + 103, 80 x 57. Keep in step with drawHomeRegionStatus.
+static MapBox homeStatusBox() { return MapBox{2, 103, 82, 160}; }
+
+// A blink tick repaints only the home hromada when no card is shown. Overview: and the hromada
+// (with the marker's radius) must not reach the status block. Zoom: the window covers the whole
+// screen and the hromada is at its centre, away from the back button in the corner.
+// Otherwise the full page.
+static bool homeBlinkOnly() {
+    const int PAD = 6;                    // marker radius 5 plus a pixel
+    if (mapSel >= 0) return false;
+    if (mapZoomed) return !alerts.homeZoomBox.empty();
+    const MapBox& b = alerts.homeBox;
+    if (b.empty()) return false;
+    const MapBox s = homeStatusBox();
+    return b.x1 + PAD <= s.x0 || b.x0 - PAD >= s.x1 || b.y1 + PAD <= s.y0 || b.y0 - PAD >= s.y1;
+}
+
 void drawAlertsPage() {
     if (canvas->height() > canvas->width()) return drawAlertsPortrait();
-    if (!mapNeedsDraw()) return;          // the picture on the glass is still right
+    bool blink = (millis() / 1000) & 1;
+    MapDraw what = mapDrawKind(blink);
+    if (what == DRAW_SKIP) return;        // the picture on the glass is still right
     int w = canvas->width();
     if (!alerts.valid) {
         text("Завантаження...", w / 2, 120, roboto_25, C_GRAY, CENTER);
@@ -82,8 +102,14 @@ void drawAlertsPage() {
             text("HTTP " + String(alerts.lastHttpCode), w / 2, 150, roboto_14, C_GRAY, CENTER);
         return;
     }
-    bool blink = (millis() / 1000) & 1;
-    if (mapSel < 0) canvas->fillRect(22, 170, w - 44, 62, gClearColor);
+    if (what == DRAW_BLINK && homeBlinkOnly()) {
+        if (mapZoomed) alerts.drawZoom(*canvas, -1, cfg.homeColor565(), blink, cfg.showHromadas, &alerts.homeZoomBox);
+        else alerts.drawMap(*canvas, MAP_X0, MAP_Y0, -1, cfg.homeColor565(), blink, cfg.showHromadas, &alerts.homeBox);
+        return;
+    }
+    // The zoom window covers the whole screen, so the card's rectangle needs no clearing there:
+    // clearing it showed as a flash over the lower part of the map.
+    if (mapSel < 0 && !mapZoomed) canvas->fillRect(22, 170, w - 44, 62, gClearColor);
     if (mapZoomed) alerts.drawZoom(*canvas, mapSel, cfg.homeColor565(), blink, cfg.showHromadas);
     else alerts.drawMap(*canvas, MAP_X0, MAP_Y0, mapSel, cfg.homeColor565(), blink, cfg.showHromadas);
     if (mapSel < 0) {

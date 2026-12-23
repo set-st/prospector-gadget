@@ -12,11 +12,15 @@ static bool pageNeedsDraw(uint32_t key) {
 
 static uint32_t hashMix(uint32_t h, uint32_t v) { return (h ^ v) * 16777619u; }
 
-// The map only changes when the alert levels/home/selection/zoom/home colour or the home blink
-// change. Do NOT key on alerts.updatedAt: a poll with unchanged levels must not redraw 300 ms of map.
-static bool mapNeedsDraw() {
+// What the map needs this tick. The content key (levels, home, selection, zoom, home colour, card)
+// lives in gPageKey as before; the blink phase is kept apart. A blink tick is DRAW_BLINK: the page
+// repaints only the home hromada when it can (drawAlertsPage), never the card, status or legend.
+// Do NOT key on alerts.updatedAt: a poll with unchanged levels must not redraw 300 ms of map.
+enum MapDraw { DRAW_SKIP, DRAW_BLINK, DRAW_FULL };
+static bool gMapBlinkOn = false;        // blink phase of the last map draw
+
+static MapDraw mapDrawKind(bool blinkOn) {
     bool blinkMatters = alerts.home >= 0 && alerts.level[alerts.home] != 0;
-    bool blinkOn = blinkMatters && ((millis() / 1000) & 1);
     uint32_t key = 2166136261u;
     key = hashMix(key, alerts.valid ? 1u : 0u);
     if (!alerts.valid) key = hashMix(key, (uint32_t)alerts.lastHttpCode);
@@ -27,12 +31,20 @@ static bool mapNeedsDraw() {
     key = hashMix(key, (uint32_t)(mapSel + 1));
     key = hashMix(key, mapZoomed ? 1u : 0u);
     key = hashMix(key, cfg.showHromadas ? 1u : 0u);
-    key = hashMix(key, blinkOn ? 1u : 0u);
     if (mapSel >= 0) {
         key = hashMix(key, (uint32_t)(time(nullptr) / 60));   // card duration
         key = hashMix(key, (uint32_t)alerts.since[mapSel]);
     }
-    return pageNeedsDraw(key);
+    if (key != gPageKey) {
+        gPageKey = key;
+        gMapBlinkOn = blinkOn;
+        return DRAW_FULL;
+    }
+    if (blinkMatters && blinkOn != gMapBlinkOn) {
+        gMapBlinkOn = blinkOn;
+        return DRAW_BLINK;
+    }
+    return DRAW_SKIP;
 }
 
 // The forecast changes with the weather fetch, the detail switch and the day (weekday labels).
@@ -198,14 +210,15 @@ void drawOutagesPortrait() {
 
 void drawAlertsPortrait() {
     int w = canvas->width(), h = canvas->height();
-    if (!mapNeedsDraw()) return;          // the picture on the glass is still right
+    bool blink = (millis() / 1000) & 1;
+    if (mapDrawKind(blink) == DRAW_SKIP) return;   // the picture on the glass is still right
     if (!alerts.valid) {
         text("Завантаження...", w / 2, h / 2, roboto_25, C_GRAY, CENTER);
         if (alerts.lastHttpCode != 0)
             text("HTTP " + String(alerts.lastHttpCode), w / 2, h / 2 + 30, roboto_14, C_GRAY, CENTER);
         return;
     }
-    bool blink = (millis() / 1000) & 1;
+    // Portrait keeps the full redraw on a blink tick: its status box sits over the map.
     const int mapH = max(1, (int)w * MAP_UA_H / MAP_UA_W);
     const int cardTop = MAP_Y0 + mapH + 12;
     if (mapSel < 0) canvas->fillRect(12, cardTop, w - 24, 62, gClearColor);

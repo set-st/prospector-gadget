@@ -36,6 +36,14 @@ extern uint16_t gMapRowBuf[512];
 extern uint16_t gMapRowBuf[320];
 #endif
 
+// Rectangle in map pixels: [x0, x1) x [y0, y1)
+struct MapBox {
+    int x0, y0, x1, y1;
+    MapBox() : x0(0), y0(0), x1(0), y1(0) {}
+    MapBox(int ax0, int ay0, int ax1, int ay1) : x0(ax0), y0(ay0), x1(ax1), y1(ay1) {}
+    bool empty() const { return x1 <= x0 || y1 <= y0; }
+};
+
 class AlertsData {
 public:
     uint8_t level[MAP_UA_HROMADAS] = {};   // AlertLevel per hromada
@@ -50,6 +58,8 @@ public:
     int home = -1;                          // index of the home hromada
     float homeLat = NAN, homeLon = NAN;     // its centre (from the map pixels)
     int homePx = -1, homePy = -1;           // the same centre in map pixels
+    MapBox homeBox;                         // bounds of the home hromada's pixels (empty if none)
+    MapBox homeZoomBox;                     // the same bounds in the detailed (zoom) map
     static const int MAX_UNMATCHED = 8;
     String unmatchedNames[MAX_UNMATCHED];   // first few of them, for the web admin
 
@@ -73,6 +83,28 @@ public:
     }
 
     // Home hromada by oblast code + name (e.g. "UA-32", "Феодосіївська")
+    // Bounds of hromada hi's fill in the detailed (zoom) map; empty if it has no pixels there.
+    static MapBox zoomBoundsOf(int hi) {
+        MapBox b{MAP_Z_W, MAP_Z_H, 0, 0};
+        bool any = false;
+        for (int y = 0; y < MAP_Z_H; y++) {
+            const uint8_t* t = MAP_Z_RLE + 3 * MAP_Z_ROW[y];
+            int x = 0;
+            while (x < MAP_Z_W) {
+                uint16_t v = t[0] | (t[1] << 8);
+                int n = t[2];
+                t += 3;
+                if (n > 0 && v && (v & 0x0FFF) - 1 == hi && !(v & 0x8000)) {
+                    b.x0 = min(b.x0, x); b.x1 = max(b.x1, x + n);
+                    b.y0 = min(b.y0, y); b.y1 = max(b.y1, y + 1);
+                    any = true;
+                }
+                x += n;
+            }
+        }
+        return any ? b : MapBox();
+    }
+
     void setHome(const char* oblastCode, const char* name) {
         int o = oblastIndex(oblastCode);
         home = -1;
@@ -80,17 +112,29 @@ public:
             if (MAP_UA_HROMADA[i].oblast == o && !strcmp(MAP_UA_HROMADA[i].name, name)) home = i;
         homeLat = homeLon = NAN;
         homePx = homePy = -1;
-        if (home >= 0) {                    // centroid of its map pixels -> lat/lon
+        homeBox = MapBox();
+        homeZoomBox = MapBox();
+        if (home >= 0) {
+            homeZoomBox = zoomBoundsOf(home);
+        }
+        if (home >= 0) {                    // centroid of its map pixels -> lat/lon, and their bounds
             double sx = 0, sy = 0;
             long n = 0, p = 0;
+            MapBox box{MAP_UA_W, MAP_UA_H, 0, 0};
             for (int i = 0; i < MAP_UA_RLE_LEN; i += 3) {
                 uint16_t v = MAP_UA_RLE[i] | (MAP_UA_RLE[i + 1] << 8);
                 int len = MAP_UA_RLE[i + 2];
                 if (v && (v & 0x0FFF) - 1 == home)
-                    for (int k = 0; k < len; k++) { sx += (p + k) % MAP_UA_W; sy += (p + k) / MAP_UA_W; n++; }
+                    for (int k = 0; k < len; k++) {
+                        int px = (p + k) % MAP_UA_W, py = (p + k) / MAP_UA_W;
+                        sx += px; sy += py; n++;
+                        box.x0 = min(box.x0, px); box.y0 = min(box.y0, py);
+                        box.x1 = max(box.x1, px + 1); box.y1 = max(box.y1, py + 1);
+                    }
                 p += len;
             }
             if (n) {
+                homeBox = box;
                 homePx = lround(sx / n);
                 homePy = lround(sy / n);
                 homeLon = MAP_UA_LON0 + (sx / n + 0.5) / MAP_UA_PX_LON;
@@ -179,8 +223,10 @@ public:
     // Map with its top-left corner at (x0, y0)
     // sel = hromada to highlight (tapped), -1 = none
     // homeColor: fill of the home hromada; blink = show its alert colour instead (alternate each second)
+    // clip (CYD/custom only): repaint just that map rectangle instead of the whole map, so a
+    // blink tick changes the home hromada's pixels and nothing else on the glass.
     void drawMap(Canvas& g, int x0, int y0, int sel = -1, uint16_t homeColor = C_BLUE,
-                 bool blink = false, bool showHromadas = false) const {
+                 bool blink = false, bool showHromadas = false, const MapBox* clip = nullptr) const {
         static const uint16_t fill[3] = {C_GREEN, C_YELLOW, C_RED};
         static const uint16_t line[3] = {0x0320, 0xB4A0, 0x9800};   // raion borders, darker
         int noData1 = oblastIndex("UA-40"), noData2 = oblastIndex("UA-43");
@@ -192,8 +238,11 @@ public:
         uint16_t* row = gMapRowBuf;
         int x = 0, y = 0, curY = -1;
         auto flushRow = [&](int yy) {
-            if (yy >= 0 && yy < MAP_UA_H)
-                blitRGB(g, x0, y0 + yy, row, MAP_UA_W, 1);
+            if (yy < 0 || yy >= MAP_UA_H) return;
+            if (clip && (yy < clip->y0 || yy >= clip->y1)) return;
+            int cx0 = clip ? clip->x0 : 0;
+            int cw = clip ? clip->x1 - clip->x0 : MAP_UA_W;
+            blitRGB(g, x0 + cx0, y0 + yy, row + cx0, cw, 1);
         };
         for (int i = 0; i < MAP_UA_RLE_LEN; i += 3) {
             uint16_t v = MAP_UA_RLE[i] | (MAP_UA_RLE[i + 1] << 8);
@@ -226,6 +275,7 @@ public:
         }
         flushRow(curY);
 #else
+        (void)clip;                         // the clip is only used by the CYD/custom direct path
         uint16_t* buf = frameBuffer(g);
         int cw = g.width(), ch = g.height();
         int x = 0, y = 0;
@@ -349,7 +399,9 @@ public:
         return (r << 11) | (g << 5) | b;
     }
 
-    void drawZoom(Canvas& g, int sel, uint16_t homeColor, bool blink, bool showHromadas = false) {
+    // clip (CYD/custom only): in detailed-map pixels; only that part of the window is repainted.
+    void drawZoom(Canvas& g, int sel, uint16_t homeColor, bool blink, bool showHromadas = false,
+                  const MapBox* clip = nullptr) {
         static const uint16_t fill[3] = {C_GREEN, C_YELLOW, C_RED};
         uint8_t rlv[MAP_UA_RAION_ROWS];
         raionLevels(rlv);
@@ -361,7 +413,16 @@ public:
         int noData1 = oblastIndex("UA-40"), noData2 = oblastIndex("UA-43");
 #if defined(BOARD_CYD) || defined(BOARD_CUSTOM)
         uint16_t* row = gMapRowBuf;
-        for (int sy = 0; sy < ch; sy++) {
+        // window rows and columns that the clip covers (all of them without a clip)
+        int sy0 = 0, sy1 = ch, sx0 = 0, sx1 = cw;
+        if (clip) {
+            sy0 = max(0, clip->y0 - zoomY0);
+            sy1 = min(ch, clip->y1 - zoomY0);
+            sx0 = max(0, clip->x0 - zoomX0);
+            sx1 = min(cw, clip->x1 - zoomX0);
+            if (sy0 >= sy1 || sx0 >= sx1) return;
+        }
+        for (int sy = sy0; sy < sy1; sy++) {
             for (int k = 0; k < cw; k++) row[k] = C_BLACK;
             const uint8_t* t = MAP_Z_RLE + 3 * MAP_Z_ROW[zoomY0 + sy];
             int x = 0, x1 = zoomX0 + cw;
@@ -383,10 +444,11 @@ public:
                 else if (showHromadas && (v & 0x2000)) c = shade(c, 175);
                 for (int k = a - zoomX0; k < b - zoomX0; k++) row[k] = c;
             }
-            blitRGB(g, 0, sy, row, cw, 1);
+            blitRGB(g, sx0, sy, row + sx0, sx1 - sx0, 1);
         }
         return;
 #else
+        (void)clip;                         // the clip is only used by the CYD/custom direct path
         uint16_t* buf = frameBuffer(g);
         for (int sy = 0; sy < ch; sy++) {
             const uint8_t* t = MAP_Z_RLE + 3 * MAP_Z_ROW[zoomY0 + sy];
